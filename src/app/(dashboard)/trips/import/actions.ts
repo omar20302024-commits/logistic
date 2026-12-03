@@ -4,11 +4,29 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { parseTripsFile, type ParsedTripRow } from "@/lib/import/parseTripsFile";
 import { parseTripsXlsx } from "@/lib/import/parseTripsXlsx";
+import { parseCarrierXlsx, isCarrierLayout } from "@/lib/import/parseCarrierXlsx";
+import * as XLSX from "xlsx";
 import { normalizeArabic } from "@/lib/arabic";
 import { destinationCount, resolveBasePayment, type RouteRate } from "@/lib/trip-calc";
 
+/**
+ * مفتاح مطابقة اللوحة: اللوحات تُكتب بمسافات مختلفة وترتيب مختلف
+ * («أ ص ن 2023» و«1663 ا ص د» و«ب ع ع8069»)، فتُنزع المسافات وتُوحَّد
+ * الحروف. والأرقام تبقى كما هي.
+ */
+function plateKey(raw: string): string {
+  return normalizeArabic(String(raw ?? "")).replace(/\s+/g, "");
+}
+
 export type ParseFileResult =
-  | { ok: true; companyNameGuess: string | null; rows: ParsedTripRow[]; driverNames: string[] }
+  | {
+      ok: true;
+      companyNameGuess: string | null;
+      rows: ParsedTripRow[];
+      driverNames: string[];
+      /** أسماء العملاء في الملف — تقرير شركة النقل يحمل عدّة عملاء في ملف واحد */
+      companyNames?: string[];
+    }
   | { ok: false; error: string };
 
 export async function parseImportFile(formData: FormData): Promise<ParseFileResult> {
@@ -24,6 +42,24 @@ export async function parseImportFile(formData: FormData): Promise<ParseFileResu
   const isXlsx = buffer.length > 4 && buffer[0] === 0x50 && buffer[1] === 0x4b;
   if (isXlsx) {
     const ab = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
+
+    // تنسيقان لملفات xlsx: تقرير شركة النقل (رقم تتبّع وجهة فوترة لكل صف)
+    // وتقرير الرحلات الذي يصدّره النظام. التمييز بالرؤوس لا بالامتداد.
+    try {
+      const wb = XLSX.read(ab as ArrayBuffer, { type: "array" });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      if (sheet) {
+        const grid = XLSX.utils.sheet_to_json<string[]>(sheet, {
+          header: 1,
+          raw: false,
+          defval: "",
+        });
+        if (isCarrierLayout(grid)) return parseCarrierXlsx(grid);
+      }
+    } catch {
+      // نتركه لمحلّل xlsx المعتاد ليُصدر رسالته المعتادة
+    }
+
     return parseTripsXlsx(ab as ArrayBuffer);
   }
 
@@ -52,6 +88,15 @@ export type ImportRowInput = {
   requester: string;
   status: "new" | "in_progress" | "completed" | "cancelled";
   notes: string;
+  /**
+   * عميل الصف — تقرير شركة النقل يحمل عدّة عملاء في الملف الواحد.
+   * companyId لعميل موجود، أو newCompanyName لعميل يُنشأ. وإن خلا الاثنان
+   * رجع الصف لعميل الملف المختار أعلى الشاشة (التنسيق القديم).
+   */
+  companyId?: string;
+  newCompanyName?: string;
+  /** رقم لوحة السيارة من عمود «المركبة» — يُربط بسيارة موجودة إن طابقها */
+  plateNo?: string;
 };
 
 export type ConfirmImportResult =
@@ -59,6 +104,8 @@ export type ConfirmImportResult =
       ok: true;
       createdDrivers: number;
       createdCompany: boolean;
+      /** عدد العملاء الذين أُنشئوا — تقرير شركة النقل قد يأتي بأكثر من واحد */
+      createdCompanies: number;
       createdTrips: number;
     }
   | { ok: false; error: string };
@@ -77,7 +124,10 @@ export async function confirmImport(
   let finalCompanyId = companyId;
   let createdCompany = false;
 
-  if (!finalCompanyId) {
+  // صفوف تحمل عميلها بنفسها لا تحتاج عميل الملف إطلاقاً
+  const everyRowHasCompany = rows.every((r) => r.companyId || r.newCompanyName?.trim());
+
+  if (!finalCompanyId && !everyRowHasCompany) {
     if (!newCompanyName.trim()) {
       return { ok: false, error: "اختر شركة موجودة أو أدخل اسم شركة جديدة" };
     }
@@ -166,12 +216,59 @@ export async function confirmImport(
     (types ?? []).map((t) => [normalizeArabic(t.name_ar), { slug: t.slug, name: t.name_ar }])
   );
 
+  // السيارات باللوحة — تقرير شركة النقل يحمل لوحة في عمود «المركبة».
+  // نربط الموجود فقط ولا نُنشئ سيارة: السيارة سجلٌّ له مالكٌ وبيانات،
+  // ولا يصح أن يولد من خلية في ملف عميل.
+  const needsPlates = rows.some((r) => r.plateNo?.trim());
+  const vehicleIdByPlate = new Map<string, string>();
+  if (needsPlates) {
+    const { data: vehicles } = await supabase
+      .from("vehicles")
+      .select("id, vehicle_no, plate_no");
+    for (const v of vehicles ?? []) {
+      const id = v.id as string;
+      for (const key of [v.vehicle_no, v.plate_no]) {
+        const k = plateKey(String(key ?? ""));
+        if (k && !vehicleIdByPlate.has(k)) vehicleIdByPlate.set(k, id);
+      }
+    }
+  }
+
+  // عملاء الصفوف: الموجود يُستعمل، والجديد يُنشأ مرة واحدة مهما تكرّر
+  const companyIdByName = new Map<string, string>();
+  let createdCompanies = createdCompany ? 1 : 0;
+  const resolveCompany = async (row: ImportRowInput): Promise<string | null> => {
+    if (row.companyId) return row.companyId;
+    const name = row.newCompanyName?.trim();
+    if (!name) return finalCompanyId || null;
+
+    const key = normalizeArabic(name);
+    const cached = companyIdByName.get(key);
+    if (cached) return cached;
+
+    const { data: created, error } = await supabase
+      .from("companies")
+      .insert({ name, status: "active" })
+      .select("id")
+      .single();
+    if (error || !created) return null;
+
+    companyIdByName.set(key, created.id as string);
+    createdCompanies += 1;
+    return created.id as string;
+  };
+
   let createdTrips = 0;
 
   for (const row of rows) {
     const driverId = row.driverId || driverIdByName.get(row.newDriverName);
     if (!driverId) {
       return { ok: false, error: "تعذّر تحديد السائق لأحد الصفوف" };
+    }
+
+    const rowCompanyId = await resolveCompany(row);
+    if (!rowCompanyId) {
+      return { ok: false, error: `تعذّر تحديد العميل للصف بتاريخ ${row.date}` };
     }
 
     const matchedType = row.vehicleTypeName
@@ -186,7 +283,7 @@ export async function confirmImport(
       .from("trips")
       .insert({
         driver_id: driverId,
-        company_id: finalCompanyId,
+        company_id: rowCompanyId,
         trip_date: row.date,
         from_location: row.fromLocation,
         to_location: row.toLocation,
@@ -199,6 +296,9 @@ export async function confirmImport(
         overnight_fare: row.overnightFare,
         // عدد الفروع كما في الملف؛ لو فاضي نضع عدد مدن التنزيل فيصير المحاسَب عليه صفراً
         branches_count: row.branchesCount > 0 ? row.branchesCount : destinationCount(row.toLocation),
+        vehicle_id: row.plateNo?.trim()
+          ? (vehicleIdByPlate.get(plateKey(row.plateNo)) ?? null)
+          : null,
         vehicle_type_slug: matchedType?.slug ?? null,
         vehicle_type_label: matchedType?.name ?? (row.vehicleTypeName || null),
         // أولوية الترب الأساسي: ما في الملف ← ترب خط السير المطابق ← الافتراضي
@@ -234,5 +334,5 @@ export async function confirmImport(
   revalidatePath("/drivers");
   revalidatePath("/dashboard");
 
-  return { ok: true, createdDrivers, createdCompany, createdTrips };
+  return { ok: true, createdDrivers, createdCompany, createdCompanies, createdTrips };
 }

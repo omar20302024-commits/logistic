@@ -62,6 +62,14 @@ export function ImportWorkflow({
   const [companyId, setCompanyId] = useState("");
   const [newCompanyName, setNewCompanyName] = useState("");
 
+  /**
+   * ربط عملاء الملف بعملاء النظام — تقرير شركة النقل يحمل العميل في كل صف،
+   * فالملف الواحد فيه خمسة عملاء. المفتاح اسم العميل كما كُتب في الملف،
+   * والقيمة معرّف عميل موجود أو "" أي «أنشئه بهذا الاسم».
+   */
+  const [fileCompanies, setFileCompanies] = useState<string[]>([]);
+  const [companyMap, setCompanyMap] = useState<Record<string, string>>({});
+
   const newDriversCount = useMemo(
     () => new Set(rows.filter((r) => r.include && !r.driverId).map((r) => r.driverName)).size,
     [rows]
@@ -101,6 +109,20 @@ export function ImportWorkflow({
         };
       });
       setRows(editable);
+
+      // أسماء العملاء من الملف — تُربط تلقائياً بما يطابقها اسماً
+      const names = result.companyNames ?? [];
+      setFileCompanies(names);
+      setCompanyMap(
+        Object.fromEntries(
+          names.map((n) => {
+            const match = companies.find(
+              (c) => c.name.trim().toLowerCase() === n.trim().toLowerCase()
+            );
+            return [n, match?.id ?? ""];
+          })
+        )
+      );
 
       if (result.companyNameGuess) {
         const existingCompany = companies.find(
@@ -171,7 +193,9 @@ export function ImportWorkflow({
       toast.error("اختر صفاً واحداً على الأقل للاستيراد");
       return;
     }
-    if (!companyId && !newCompanyName.trim()) {
+    // عميل الملف مطلوب فقط حين لا تحمل الصفوف عميلها بنفسها
+    const perRowCompanies = fileCompanies.length > 0;
+    if (!perRowCompanies && !companyId && !newCompanyName.trim()) {
       toast.error("اختر شركة موجودة أو أدخل اسم شركة جديدة");
       return;
     }
@@ -197,6 +221,11 @@ export function ImportWorkflow({
       requester: r.requester ?? "",
       status: r.statusMapped,
       notes: r.statusRaw,
+      // عميل الصف: المربوط من قائمة الملف، وإلّا يُنشأ باسمه كما في الملف
+      companyId: r.companyName ? companyMap[r.companyName] || undefined : undefined,
+      newCompanyName:
+        r.companyName && !companyMap[r.companyName] ? r.companyName : undefined,
+      plateNo: r.plateNo,
     }));
 
     const result = await confirmImport(companyId, newCompanyName, payload);
@@ -208,7 +237,13 @@ export function ImportWorkflow({
     }
 
     toast.success(
-      `تم استيراد ${result.createdTrips} رحلة${result.createdDrivers ? ` وإنشاء ${result.createdDrivers} سائق جديد` : ""}`
+      [
+        `تم استيراد ${result.createdTrips} رحلة`,
+        result.createdDrivers ? `${result.createdDrivers} سائق جديد` : "",
+        result.createdCompanies ? `${result.createdCompanies} عميل جديد` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ")
     );
     router.push("/trips");
   };
@@ -231,6 +266,53 @@ export function ImportWorkflow({
 
   return (
     <div className="flex flex-col gap-4">
+      {fileCompanies.length > 0 ? (
+        /* تقرير شركة النقل: العميل عمودٌ في كل صف، فيُربط كلُّ اسمٍ مرة واحدة */
+        <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
+          <div className="mb-3">
+            <h3 className="text-sm font-bold text-zinc-900">
+              عملاء الملف ({fileCompanies.length})
+            </h3>
+            <p className="text-xs text-zinc-500">
+              الملف يحمل العميل في كل رحلة. اربط كل اسم بعميل موجود، أو اتركه ليُنشأ
+              بالاسم نفسه.
+            </p>
+          </div>
+          <div className="flex flex-col gap-2">
+            {fileCompanies.map((name) => {
+              const count = rows.filter((r) => r.include && r.companyName === name).length;
+              return (
+                <div key={name} className="flex flex-wrap items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate text-sm text-zinc-800" title={name}>
+                    {name}
+                  </span>
+                  <span className="shrink-0 text-xs text-zinc-400">{count} رحلة</span>
+                  <select
+                    value={companyMap[name] ?? ""}
+                    onChange={(e) =>
+                      setCompanyMap((p) => ({ ...p, [name]: e.target.value }))
+                    }
+                    className={`min-w-[220px] rounded-lg border px-3 py-1.5 text-xs outline-none focus:border-zinc-900 ${
+                      companyMap[name] ? "border-zinc-300" : "border-amber-300 bg-amber-50"
+                    }`}
+                  >
+                    <option value="">-- عميل جديد بهذا الاسم --</option>
+                    {companies.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              );
+            })}
+          </div>
+          <div className="mt-3 border-t border-zinc-100 pt-3 text-sm text-zinc-500">
+            {rows.filter((r) => r.include).length} رحلة محددة
+            {newDriversCount > 0 && ` — ${newDriversCount} سائق جديد سيُنشأ`}
+          </div>
+        </div>
+      ) : (
       <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex flex-col gap-1.5">
@@ -262,6 +344,7 @@ export function ImportWorkflow({
           </div>
         </div>
       </div>
+      )}
 
       <div className="rounded-2xl border border-zinc-200 bg-white shadow-sm">
         <div className="overflow-x-auto">
@@ -270,6 +353,9 @@ export function ImportWorkflow({
               <tr className="border-b border-zinc-100 text-right text-xs text-zinc-500">
                 <th className="px-3 py-3 font-medium"></th>
                 <th className="px-3 py-3 font-medium">التاريخ</th>
+                {fileCompanies.length > 0 && (
+                  <th className="px-3 py-3 font-medium">العميل</th>
+                )}
                 <th className="px-3 py-3 font-medium">من</th>
                 <th className="px-3 py-3 font-medium">إلى</th>
                 <th className="px-3 py-3 font-medium">الفروع</th>
@@ -306,6 +392,18 @@ export function ImportWorkflow({
                         className="w-32 rounded border border-zinc-200 px-1.5 py-1 text-xs"
                       />
                     </td>
+                    {fileCompanies.length > 0 && (
+                      <td className="max-w-40 px-3 py-2 text-xs text-zinc-600">
+                        <div className="truncate" title={r.companyName ?? ""}>
+                          {r.companyName ?? "—"}
+                        </div>
+                        {r.plateNo && (
+                          <div className="text-[10px] text-zinc-400" dir="ltr">
+                            {r.plateNo}
+                          </div>
+                        )}
+                      </td>
+                    )}
                     <td className="px-3 py-2">
                       <input
                         value={r.fromLocation}

@@ -20,10 +20,23 @@ export type ParsedTripRow = {
   vehicleTypeName?: string;
   requester?: string;
   reviewReason?: string;
+
+  // حقول تقرير شركة النقل — العميل عمودٌ في الصف لا سطرٌ فوق الجدول،
+  // فالملف الواحد يحمل عدّة عملاء
+  companyName?: string;
+  plateNo?: string;
+  trackingNo?: string;
 };
 
 export type ParseResult =
-  | { ok: true; companyNameGuess: string | null; rows: ParsedTripRow[]; driverNames: string[] }
+  | {
+      ok: true;
+      companyNameGuess: string | null;
+      rows: ParsedTripRow[];
+      driverNames: string[];
+      /** أسماء العملاء الموجودة في الملف — لتقرير شركة النقل وحده */
+      companyNames?: string[];
+    }
   | { ok: false; error: string };
 
 // أسماء الأعمدة المتوقعة في ملف تقرير الرحلات (بديلان محتملان للاسم نفسه)
