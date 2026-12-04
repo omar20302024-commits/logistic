@@ -17,7 +17,7 @@ export default async function DriverLinksPage() {
   const { data, error } = await supabase
     .from("drivers")
     .select(
-      "id, name, employment_type, public_token, public_link_enabled, statement_year, statement_month"
+      "id, name, employment_type, public_token, public_link_enabled, statement_year, statement_month, public_show_trabs"
     )
     .eq("status", "active")
     .order("name");
@@ -30,6 +30,8 @@ export default async function DriverLinksPage() {
     public_link_enabled: Boolean(d.public_link_enabled),
     statement_year: (d.statement_year as number | null) ?? null,
     statement_month: (d.statement_month as number | null) ?? null,
+    // العمود غائب قبل 0067 — والغياب يعني الإظهار كما كان
+    public_show_trabs: d.public_show_trabs !== false,
   }));
 
   return (
@@ -45,13 +47,13 @@ export default async function DriverLinksPage() {
         <h1 className="text-xl font-bold text-zinc-900">روابط السائقين</h1>
         <p className="text-sm text-zinc-500">
           فعّل الروابط أو أوقفها، واضبط الشهر الذي يراه السائقون — لمجموعة دفعة واحدة.
-          الرابط نفسه دائم ولا يتغيّر.
+          الرابط نفسه دائم ولا يتغيّر. ويمكنك إظهار مبالغ التربات للسائق أو إخفاؤها متى شئت.
         </p>
       </div>
 
       <ErrorBanner
         error={error}
-        hint="تأكد من تشغيل ملف SQL رقم 0031 (روابط السائقين)."
+        hint="تأكد من تشغيل ملف SQL رقم 0031 (روابط السائقين) و0067 (إظهار/إخفاء التربات)."
       />
 
       <PublicLinksManager drivers={drivers} />

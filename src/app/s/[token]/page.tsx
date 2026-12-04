@@ -36,8 +36,11 @@ type TokenSummary = {
   org_phone: string | null;
   currency_symbol: string;
   reviewed_by: string | null;
+  /** 0067: هل يعرض هذا الرابط مبالغ التربات؟ الدالة القديمة لا تُرجعه */
+  show_trabs?: boolean;
   trips_count: number;
-  total_driver_payment: number;
+  /** null حين يكون الرابط مضبوطاً على الإخفاء — لا صفر */
+  total_driver_payment: number | null;
   total_advances: number;
   total_deductions: number;
   custody_balance: number;
@@ -46,15 +49,15 @@ type TokenSummary = {
   salary_earned: number;
   salary_additions: number;
   salary_additions_note: string | null;
-  trab_advances_open: number;
-  trab_deductions_open: number;
+  trab_advances_open: number | null;
+  trab_deductions_open: number | null;
   total_deductions_note: string | null;
   total_advances_note: string | null;
   pre_hire_days: number;
   leave_days: number;
   worked_days: number;
   net_salary: number;
-  total_due_to_driver: number;
+  total_due_to_driver: number | null;
 };
 
 export default async function PublicDriverStatementPage({
@@ -116,6 +119,7 @@ export default async function PublicDriverStatementPage({
         trips={trips ?? []}
         unsettledOnly
         summary={{
+          show_trabs: summary.show_trabs,
           trips_count: summary.trips_count,
           total_driver_payment: summary.total_driver_payment,
           total_advances: summary.total_advances,

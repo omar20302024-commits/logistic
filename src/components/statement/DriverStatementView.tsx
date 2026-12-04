@@ -16,13 +16,19 @@ type PublicTripRow = {
   from_location: string;
   to_location: string;
   branches_count: number;
-  driver_base_payment: number;
-  driver_trip_payment: number; // الإجمالي = الأساسي + المواقع الإضافية
+  /** null حين يكون الرابط مضبوطاً على إخفاء مبالغ التربات (0067) */
+  driver_base_payment: number | null;
+  driver_trip_payment: number | null; // الإجمالي = الأساسي + المواقع الإضافية
 };
 
 type PublicSummary = {
   trips_count: number;
-  total_driver_payment: number;
+  /**
+   * 0067: الرابط قد يُضبط على إخفاء مبالغ التربات، فتأتي من SQL فارغةً
+   * (null) لا صفراً — والصفر كان سيُقرأ «لا ترب لي».
+   */
+  show_trabs?: boolean;
+  total_driver_payment: number | null;
   total_advances: number;
   total_deductions: number;
   salary_basic: number;
@@ -32,8 +38,8 @@ type PublicSummary = {
   /** أسباب الإضافات مجموعة في نصّ واحد (0054) — تُطبع بين قوسين */
   salary_additions_note?: string | null;
   /** ما يُخصم من التربات ولم يُصفَّ بعد (0055) — سطران في الإجمالي */
-  trab_advances_open?: number;
-  trab_deductions_open?: number;
+  trab_advances_open?: number | null;
+  trab_deductions_open?: number | null;
   /** بيان الخصومات والسلف مجموعاً (0056) — يُطبع بين قوسين */
   total_deductions_note?: string | null;
   total_advances_note?: string | null;
@@ -43,7 +49,7 @@ type PublicSummary = {
   net_salary: number;
   custody_balance: number;
   driver_paid_expenses: number;
-  total_due_to_driver: number;
+  total_due_to_driver: number | null;
 };
 
 /** «الخصومات» → «الخصومات (تأخير، مخالفة)». بلا بيان يبقى العنوان وحده. */
@@ -91,6 +97,13 @@ export function DriverStatementView({
   const otherCustody = summary.custody_balance + workExpenses;
   const trabAdvancesOpen = Number(summary.trab_advances_open ?? 0);
   const trabDeductionsOpen = Number(summary.trab_deductions_open ?? 0);
+
+  /**
+   * 0067: الرابط قد يُضبط على إخفاء مبالغ التربات. والمصدر هو الحَكَم —
+   * SQL لا تُرجع الأرقام أصلاً — فالشرط هنا عرضٌ لِما وصل لا إخفاءٌ له.
+   * وإن لم يصل العمود (دالة قديمة) فالافتراض الإظهار كما كان.
+   */
+  const showTrabs = summary.show_trabs !== false && summary.total_driver_payment !== null;
 
   return (
     <div className="print-statement overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm print:rounded-none print:border-0 print:shadow-none">
@@ -142,14 +155,19 @@ export function DriverStatementView({
                     <Th>الشركة</Th>
                     <Th>خط السير</Th>
                     <Th>المواقع</Th>
-                    <Th>ترب الرحلة</Th>
-                    <Th>مواقع إضافية</Th>
-                    <Th>الإجمالي</Th>
+                    {showTrabs && (
+                      <>
+                        <Th>ترب الرحلة</Th>
+                        <Th>مواقع إضافية</Th>
+                        <Th>الإجمالي</Th>
+                      </>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100">
                   {trips.map((t, i) => {
-                    const extra = t.driver_trip_payment - t.driver_base_payment;
+                    const extra =
+                      Number(t.driver_trip_payment ?? 0) - Number(t.driver_base_payment ?? 0);
                     return (
                       <tr key={i}>
                         <Td ltr>{t.trip_date}</Td>
@@ -159,11 +177,19 @@ export function DriverStatementView({
                           {t.from_location} ← {t.to_location}
                         </Td>
                         <Td>{formatNumber(t.branches_count)}</Td>
-                        <Td ltr>{formatCurrency(t.driver_base_payment, currencySymbol)}</Td>
-                        <Td ltr>{extra > 0 ? formatCurrency(extra, currencySymbol) : "—"}</Td>
-                        <Td ltr strong>
-                          {formatCurrency(t.driver_trip_payment, currencySymbol)}
-                        </Td>
+                        {showTrabs && (
+                          <>
+                            <Td ltr>
+                              {formatCurrency(Number(t.driver_base_payment ?? 0), currencySymbol)}
+                            </Td>
+                            <Td ltr>
+                              {extra > 0 ? formatCurrency(extra, currencySymbol) : "—"}
+                            </Td>
+                            <Td ltr strong>
+                              {formatCurrency(Number(t.driver_trip_payment ?? 0), currencySymbol)}
+                            </Td>
+                          </>
+                        )}
                       </tr>
                     );
                   })}
@@ -199,11 +225,13 @@ export function DriverStatementView({
 
         {/* الملخص — print-keep يمنع انقسامه بين صفحتين */}
         <div className="print-keep mt-5 rounded-xl border border-zinc-200 bg-zinc-50 p-4">
-          <SummaryRow
-            label="إجمالي الترب"
-            value={summary.total_driver_payment}
-            currencySymbol={currencySymbol}
-          />
+          {showTrabs && (
+            <SummaryRow
+              label="إجمالي الترب"
+              value={Number(summary.total_driver_payment ?? 0)}
+              currencySymbol={currencySymbol}
+            />
+          )}
           <SummaryRow
             label="الراتب الأساسي"
             value={summary.salary_basic}
@@ -279,7 +307,7 @@ export function DriverStatementView({
               sign={otherCustody > 0 ? "minus" : "plus"}
             />
           )}
-          {trabAdvancesOpen > 0 && (
+          {showTrabs && trabAdvancesOpen > 0 && (
             <SummaryRow
               label="سلف على التربات"
               value={trabAdvancesOpen}
@@ -287,7 +315,7 @@ export function DriverStatementView({
               sign="minus"
             />
           )}
-          {trabDeductionsOpen > 0 && (
+          {showTrabs && trabDeductionsOpen > 0 && (
             <SummaryRow
               label="خصومات على التربات"
               value={trabDeductionsOpen}
@@ -296,16 +324,22 @@ export function DriverStatementView({
             />
           )}
 
-          <div className="mt-2 flex items-center justify-between border-t border-zinc-300 pt-3">
-            <span className="text-sm font-bold text-zinc-900">إجمالي المستحق للسائق</span>
-            <span className="text-lg font-bold text-zinc-900" dir="ltr">
-              {formatCurrency(summary.total_due_to_driver, currencySymbol)}
-            </span>
-          </div>
+          {/* المستحق مبنيٌّ على التربات، فلا يُعرض حين تُخفى — وإلا استُخرجت
+              بالطرح، وإخفاءٌ يُستنتَج منه المخفي ليس إخفاءً. */}
+          {showTrabs && (
+            <div className="mt-2 flex items-center justify-between border-t border-zinc-300 pt-3">
+              <span className="text-sm font-bold text-zinc-900">إجمالي المستحق للسائق</span>
+              <span className="text-lg font-bold text-zinc-900" dir="ltr">
+                {formatCurrency(Number(summary.total_due_to_driver ?? 0), currencySymbol)}
+              </span>
+            </div>
+          )}
         </div>
 
         <p className="mt-3 text-[11px] text-zinc-400">
-          هذا الكشف يوضح مستحقات السائق فقط خلال الفترة المذكورة.
+          {showTrabs
+            ? "هذا الكشف يوضح مستحقات السائق فقط خلال الفترة المذكورة."
+            : "هذا الكشف يوضح رحلات السائق وراتبه خلال الفترة المذكورة. مبالغ التربات غير معروضة في هذه النسخة — راجع الإدارة لمعرفتها."}
         </p>
 
         <div className="print-keep mt-8 grid grid-cols-2 gap-8 text-center text-xs text-zinc-500">

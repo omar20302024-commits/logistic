@@ -385,6 +385,8 @@ export default async function DriverDetailPage({
         enabled={driver.public_link_enabled}
         statementYear={driver.statement_year}
         statementMonth={driver.statement_month}
+        // العمود غائب قبل 0067 — والغياب يعني الإظهار كما كان
+        showTrabs={driver.public_show_trabs !== false}
       />
 
       {driver.notes && (

@@ -3,12 +3,13 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Link2, Copy, Check, RefreshCw, ShieldAlert } from "lucide-react";
+import { Link2, Copy, Check, RefreshCw, ShieldAlert, Eye, EyeOff } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   setPublicLinkEnabled,
   regeneratePublicToken,
   setStatementMonth,
+  setShowTrabs,
 } from "@/app/(dashboard)/drivers/public-link-actions";
 
 const MONTHS = [
@@ -22,12 +23,15 @@ export function PublicLinkSection({
   enabled,
   statementYear,
   statementMonth,
+  showTrabs,
 }: {
   driverId: string;
   token: string | null;
   enabled: boolean;
   statementYear: number | null;
   statementMonth: number | null;
+  /** 0067: هل يرى السائق مبالغ التربات في رابطه؟ */
+  showTrabs: boolean;
 }) {
   const router = useRouter();
   const [copied, setCopied] = useState(false);
@@ -41,6 +45,26 @@ export function PublicLinkSection({
 
   const url = token ? `${origin}/s/${token}` : "";
   const pinned = statementYear !== null && statementMonth !== null;
+
+  /**
+   * إظهار مبالغ التربات أو إخفاؤها. الكتم يقع في SQL (0067): الدالة
+   * الممنوحة لـanon لا تُرجع الأرقام أصلاً، فلا تبقى في استجابة الرابط.
+   */
+  const handleToggleTrabs = async () => {
+    setBusy(true);
+    const result = await setShowTrabs(driverId, !showTrabs);
+    setBusy(false);
+    if (result.error) {
+      toast.error(result.error);
+      return;
+    }
+    toast.success(
+      showTrabs
+        ? "الرابط يعرض الرحلات بلا مبالغ التربات"
+        : "الرابط يعرض مبالغ التربات ومجموعها"
+    );
+    router.refresh();
+  };
 
   const handleCopy = async () => {
     try {
@@ -163,6 +187,27 @@ export function PublicLinkSection({
               ))}
             </select>
 
+            {/* إظهار/إخفاء مبالغ التربات (0067) — بجوار الشهر لأنهما معاً
+                يحدّدان «ماذا يرى السائق في رابطه» */}
+            <button
+              type="button"
+              onClick={handleToggleTrabs}
+              disabled={busy}
+              title={
+                showTrabs
+                  ? "السائق يرى ترب كل رحلة ومجموعها — اضغط لإخفائها"
+                  : "السائق يرى رحلاته بلا أي مبلغ — اضغط لإظهارها"
+              }
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium disabled:opacity-50 ${
+                showTrabs
+                  ? "border-zinc-300 text-zinc-600 hover:bg-zinc-50"
+                  : "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+              }`}
+            >
+              {showTrabs ? <Eye size={13} /> : <EyeOff size={13} />}
+              {showTrabs ? "التربات ظاهرة" : "التربات مخفيّة"}
+            </button>
+
             <button
               type="button"
               onClick={() => setConfirmRegen(true)}
@@ -183,6 +228,13 @@ export function PublicLinkSection({
           {pinned && (
             <p className="mt-1 text-[11px] text-amber-700">
               هذا الرابط مثبَّت على شهر بعينه — اختر «الشهر الحالي تلقائياً» ليتدحرّج وحده.
+            </p>
+          )}
+
+          {!showTrabs && (
+            <p className="mt-1 text-[11px] text-amber-700">
+              مبالغ التربات مخفيّة: يرى السائق رحلاته وراتبه فقط — بلا ترب رحلة ولا
+              مجموع ولا إجمالي مستحق (وإلا استُخرج المخفي بالطرح).
             </p>
           )}
 

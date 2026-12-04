@@ -4,11 +4,12 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
-import { Copy, Check, Link2, CalendarClock } from "lucide-react";
+import { Copy, Check, Link2, CalendarClock, Eye, EyeOff } from "lucide-react";
 import { formatNumber } from "@/lib/format";
 import {
   setPublicLinkEnabledBulk,
   setStatementMonthBulk,
+  setShowTrabsBulk,
 } from "@/app/(dashboard)/drivers/public-link-actions";
 
 const MONTHS = [
@@ -34,6 +35,8 @@ export type LinkDriver = {
   public_link_enabled: boolean;
   statement_year: number | null;
   statement_month: number | null;
+  /** 0067: هل يرى السائق مبالغ التربات في رابطه؟ */
+  public_show_trabs: boolean;
 };
 
 /**
@@ -125,6 +128,29 @@ export function PublicLinksManager({ drivers }: { drivers: LinkDriver[] }) {
     router.refresh();
   };
 
+  /**
+   * إظهار مبالغ التربات أو إخفاؤها. الإخفاء في SQL نفسها (0067): الدالة
+   * الممنوحة لـanon لا تُرجع الأرقام، فلا تبقى في استجابة الرابط.
+   */
+  const applyShowTrabs = async (show: boolean) => {
+    if (!guard()) return;
+
+    setBusy(true);
+    const result = await setShowTrabsBulk(selectedIds, show);
+    setBusy(false);
+
+    if (result.error) {
+      toast.error(result.error);
+      return;
+    }
+    toast.success(
+      show
+        ? `${formatNumber(result.updated ?? 0)} رابطاً يعرض مبالغ التربات`
+        : `${formatNumber(result.updated ?? 0)} رابطاً يعرض الرحلات بلا مبالغ`
+    );
+    router.refresh();
+  };
+
   const copy = async (token: string) => {
     try {
       await navigator.clipboard.writeText(origin + "/s/" + token);
@@ -204,6 +230,27 @@ export function PublicLinksManager({ drivers }: { drivers: LinkDriver[] }) {
           ثبّت على {MONTHS[prev.getMonth()]} {prev.getFullYear()}
         </button>
 
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => applyShowTrabs(true)}
+            disabled={busy || selectedIds.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 px-3.5 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+            title="السائق يرى ترب كل رحلة ومجموعها"
+          >
+            <Eye size={15} /> إظهار التربات
+          </button>
+          <button
+            type="button"
+            onClick={() => applyShowTrabs(false)}
+            disabled={busy || selectedIds.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-sm font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+            title="السائق يرى رحلاته فقط بلا أي مبلغ ترب"
+          >
+            <EyeOff size={15} /> إخفاء التربات
+          </button>
+        </div>
+
         <div className="mr-auto flex items-center gap-2">
           <button
             type="button"
@@ -240,13 +287,14 @@ export function PublicLinksManager({ drivers }: { drivers: LinkDriver[] }) {
               <th className="px-4 py-3 font-medium">الفئة</th>
               <th className="px-4 py-3 font-medium">الرابط</th>
               <th className="px-4 py-3 font-medium">الشهر المعروض</th>
+              <th className="px-4 py-3 font-medium">التربات</th>
               <th className="px-4 py-3 font-medium">نسخ</th>
             </tr>
           </thead>
           <tbody>
             {visible.length === 0 ? (
               <tr>
-                <td colSpan={6} className="py-10 text-center text-zinc-400">
+                <td colSpan={7} className="py-10 text-center text-zinc-400">
                   لا يوجد سائقون في هذه الفئة
                 </td>
               </tr>
@@ -300,6 +348,17 @@ export function PublicLinksManager({ drivers }: { drivers: LinkDriver[] }) {
                         </span>
                       ) : (
                         <span className="text-zinc-500">الشهر الحالي تلقائياً</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      {d.public_show_trabs ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500">
+                          <Eye size={12} /> ظاهرة
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                          <EyeOff size={12} /> مخفيّة
+                        </span>
                       )}
                     </td>
                     <td className="px-4 py-3">

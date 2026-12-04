@@ -146,3 +146,59 @@ export async function setStatementMonth(
   revalidatePath(`/drivers/${driverId}`);
   return { error: null };
 }
+
+/**
+ * إظهار مبالغ التربات في رابط السائق أو إخفاؤها (0067).
+ *
+ * 🔑 الإخفاء يقع في SQL لا هنا: الدالة الممنوحة لـanon تتوقّف على هذا
+ *    العمود فلا تُرجع الأرقام أصلاً. وما يفعله هذا الإجراء هو قلب
+ *    المفتاح وحده — ولو كان الإخفاء في الواجهة لبقيت الأرقام في JSON.
+ */
+export async function setShowTrabs(
+  driverId: string,
+  show: boolean
+): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("drivers")
+    .update({ public_show_trabs: show })
+    .eq("id", driverId);
+
+  if (error) {
+    if (/public_show_trabs/.test(error.message ?? "")) {
+      return { error: "شغّل ملف SQL رقم 0067 (إظهار/إخفاء التربات) ثم أعد المحاولة" };
+    }
+    return { error: "تعذّر تغيير إظهار التربات" };
+  }
+
+  revalidatePath(`/drivers/${driverId}`);
+  revalidatePath("/drivers/links");
+  return { error: null };
+}
+
+/** نفس المفتاح لمجموعة سائقين دفعة واحدة */
+export async function setShowTrabsBulk(
+  driverIds: string[],
+  show: boolean
+): Promise<ActionResult & { updated?: number }> {
+  const ids = driverIds.filter(Boolean);
+  if (ids.length === 0) return { error: "لم تحدّد أي سائق" };
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("drivers")
+    .update({ public_show_trabs: show })
+    .in("id", ids);
+
+  if (error) {
+    if (/public_show_trabs/.test(error.message ?? "")) {
+      return { error: "شغّل ملف SQL رقم 0067 (إظهار/إخفاء التربات) ثم أعد المحاولة" };
+    }
+    return { error: "تعذّر تغيير إظهار التربات" };
+  }
+
+  revalidatePath("/drivers");
+  revalidatePath("/drivers/links");
+  for (const id of ids) revalidatePath(`/drivers/${id}`);
+  return { error: null, updated: ids.length };
+}
