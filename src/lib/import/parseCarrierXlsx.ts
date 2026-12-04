@@ -18,8 +18,13 @@ import type { ParsedTripRow, ParseResult } from "./parseTripsFile";
  *    صفوفه**: صفّ «عنوان القهوة» يقول 27 رحلة و57 نقطة، والصفوف 30 رحلة
  *    و66 نقطة (والمبالغ وحدها مطابقة). فلو قرأناها لورّثنا خطأ العميل.
  *
- * 📌 العميل عمودٌ في كل صف لا سطرٌ فوق الجدول: الملف الواحد يحمل عدّة
- *    عملاء (خمسة في ملف 2 ديسمبر)، فيُربط كلٌّ بشركته في المعاينة.
+ * 📌 العميل يأتي بطريقتين لأن نظام العميل يُصدّر نسختين:
+ *      • نسخة عدّة عملاء → عمود «فوترة أجرة النقل إلى» في كل صف
+ *      • نسخة عميل واحد → **بلا العمود**، والاسم في صفّ المجموعة وحده
+ *    فالعمود هو المرجع حين يوجد، وصفّ المجموعة يسدّ الفراغ حين يغيب.
+ *    وقد فُحصت القاعدة على ملفٍ يحمل الاثنين: 36 رحلة من 36 نُسبت لنفس
+ *    الشركة التي يقولها العمود، بلا اختلاف واحد.
+ *    وبلا عميل إطلاقاً لا يُرفض الملف: المعاينة تعرض قائمة اختيار واحدة.
  *
  * 🚚 «المركبة» ثلاثة حقول في خلية: الماركة/النوع/اللوحة. فُحصت الصفوف
  *    كلّها فانقسمت ثلاثة أجزاء بلا استثناء. و«Unspecified» تُهمَل فلا
@@ -107,15 +112,54 @@ function splitVehicle(raw: string): { typeName: string; plateNo: string } {
   return { typeName, plateNo };
 }
 
-/** هل هذا الملف بتنسيق تقرير شركة النقل؟ (رقم التتبّع + جهة الفوترة) */
+/**
+ * هل هذا الملف بتنسيق تقرير شركة النقل؟
+ *
+ * ⚠️ لا يُشترط عمود جهة الفوترة: العميل يُصدّر التقرير بنسختين — نسخة
+ *    لعدّة عملاء فيها العمود، ونسخة لعميل واحد **بلا العمود** واسم
+ *    الشركة فيها في صفّ المجموعة وحده. واشتراطه كان يُسقط الثانية إلى
+ *    قارئ تصدير نظامنا، فتخرج رسالة تشكو من عنوانين لا وجود لهما أصلاً.
+ *
+ * فالعلامة المميِّزة: **رقم التتبّع** — وهو عمودٌ لا يُصدّره نظامنا
+ * إطلاقاً — ومعه عمودان من أعمدة الرحلة، كي لا يُلتقط أي جدول آخر.
+ */
 export function isCarrierLayout(rows: string[][]): boolean {
+  const SUPPORTING = [
+    HEADERS.plannedStart,
+    HEADERS.driver,
+    HEADERS.vehicle,
+    HEADERS.fare,
+    HEADERS.company,
+  ] as const;
+
   return rows.some((r) => {
     const cells = r.map((c) => normalizeArabic(String(c ?? "")));
-    return (
-      cells.some((c) => HEADERS.tracking.some((h) => c === normalizeArabic(h))) &&
-      cells.some((c) => HEADERS.company.some((h) => c === normalizeArabic(h)))
-    );
+    const has = (names: readonly string[]) =>
+      cells.some((c) => names.some((n) => c === normalizeArabic(n)));
+
+    if (!has(HEADERS.tracking)) return false;
+    return SUPPORTING.filter((names) => has(names)).length >= 2;
   });
+}
+
+/**
+ * صفّ مجموعة عميل: بلا رقم تتبّع، وفي عموده الأول نصٌّ ليس تاريخاً.
+ *
+ * 🔑 التمييز بالتاريخ لا بالإزاحة: الملف يزيح صفّ العميل بمسافات ويترك
+ *    صفّ اليوم («03 ديسمبر 2026») بلا إزاحة — لكن المسافات تنسيقٌ يتغيّر
+ *    بلا إشعار، وكون الصفّ تاريخاً لا يتغيّر.
+ *
+ * ويُنزع العدّاد الملحق: «شركة عنوان القهوة للتجارة (40)» → الاسم وحده.
+ */
+function groupCompanyName(firstCell: string): string | null {
+  const text = String(firstCell ?? "").trim();
+  if (!text) return null;
+  if (parseDate(text)) return null;
+  // صفّ اليوم بالعربي («03 ديسمبر 2026») ليس تاريخاً لدى parseDate
+  if (/^\d{1,2}\s+\S+\s+\d{4}$/.test(text)) return null;
+
+  const name = text.replace(/\s*\(\s*\d+\s*\)\s*$/, "").trim();
+  return name || null;
 }
 
 export function parseCarrierXlsx(rows: string[][]): ParseResult {
@@ -145,7 +189,9 @@ export function parseCarrierXlsx(rows: string[][]): ParseResult {
     fare: findCol(HEADERS.fare),
   };
 
-  const missing = (["date", "tracking", "driver", "from", "to", "company", "fare"] as const)
+  // جهة الفوترة ليست إلزامية: نسخة العميل الواحد بلا العمود، واسمها
+  // يُقرأ من صفّ المجموعة أدناه
+  const missing = (["date", "tracking", "driver", "from", "to", "fare"] as const)
     .filter((k) => col[k] === -1);
   if (missing.length > 0) {
     const label: Record<string, string> = {
@@ -167,6 +213,8 @@ export function parseCarrierXlsx(rows: string[][]): ParseResult {
 
   const parsed: ParsedTripRow[] = [];
   const seenTracking = new Set<string>();
+  // آخر صفّ مجموعة مرّ — ترثه الرحلات التي تليه حتى المجموعة التالية
+  let currentGroup = "";
 
   for (let i = headerRowIndex + 1; i < rows.length; i++) {
     const r = rows[i];
@@ -174,18 +222,25 @@ export function parseCarrierXlsx(rows: string[][]): ParseResult {
 
     // 🔑 صفّ بلا رقم تتبّع = مجموع يومٍ أو مجموع عميل، لا رحلة
     const tracking = cell(r, col.tracking);
-    if (!tracking) continue;
+    if (!tracking) {
+      const group = groupCompanyName(cell(r, 0));
+      if (group) currentGroup = group;
+      continue;
+    }
 
     const date = parseDate(cell(r, col.date));
     const driverName = cell(r, col.driver);
-    const companyName = cell(r, col.company);
+    // العمود هو المرجع حين يوجد، وصفّ المجموعة يسدّ الفراغ حين يغيب
+    const companyName = cell(r, col.company) || currentGroup;
     const { typeName, plateNo } = splitVehicle(cell(r, col.vehicle));
     const fare = parseMoney(cell(r, col.fare));
 
     const reasons: string[] = [];
     if (!date) reasons.push("تاريخ غير مقروء");
     if (!driverName) reasons.push("اسم السائق فارغ");
-    if (!companyName) reasons.push("جهة الفوترة فارغة");
+    // بلا عميل في الملف يبقى الصفّ صالحاً: شاشة المعاينة تعرض عندها
+    // قائمة اختيار عميل واحد للملف كله، فلا يُرفض ملفٌ لأجل هذا
+    if (!companyName) reasons.push("اسم العميل غير موجود في الملف — اختره في المعاينة");
     if (fare <= 0) reasons.push("أجرة النقل صفر");
     // الملف نفسه قد يُصدَّر مرّتين في نطاق متداخل
     if (seenTracking.has(tracking)) reasons.push(`رقم التتبّع ${tracking} مكرّر في الملف`);
