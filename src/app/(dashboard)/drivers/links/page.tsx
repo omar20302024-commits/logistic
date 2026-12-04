@@ -17,10 +17,26 @@ export default async function DriverLinksPage() {
   const { data, error } = await supabase
     .from("drivers")
     .select(
-      "id, name, employment_type, public_token, public_link_enabled, statement_year, statement_month, public_show_trabs"
+      "id, name, employment_type, public_token, public_link_enabled, statement_year, statement_month"
     )
     .eq("status", "active")
     .order("name");
+
+  // 🔑 مفتاح التربات (0067) يُقرأ باستعلام مستقل عن قصد: النظام منشور،
+  //    والدفع يسبق تشغيل ملف SQL دائماً. فلو كان العمود ضمن الاستعلام
+  //    الأول لأسقط الصفحة كلها في تلك الفترة — عمودٌ ناقص يُفشل الـselect
+  //    بأكمله، فتصير شاشة الروابط فارغة بلا سبب ظاهر.
+  //    وفشل هذا الاستعلام وحده يعني «لا أحد مخفيّ»، وهي الحقيقة قبل 0067.
+  const { data: trabFlags } = await supabase
+    .from("drivers")
+    .select("id, public_show_trabs")
+    .eq("status", "active");
+
+  const hiddenTrabs = new Set(
+    (trabFlags ?? [])
+      .filter((r) => r.public_show_trabs === false)
+      .map((r) => r.id as string)
+  );
 
   const drivers: LinkDriver[] = (data ?? []).map((d) => ({
     id: d.id as string,
@@ -30,8 +46,7 @@ export default async function DriverLinksPage() {
     public_link_enabled: Boolean(d.public_link_enabled),
     statement_year: (d.statement_year as number | null) ?? null,
     statement_month: (d.statement_month as number | null) ?? null,
-    // العمود غائب قبل 0067 — والغياب يعني الإظهار كما كان
-    public_show_trabs: d.public_show_trabs !== false,
+    public_show_trabs: !hiddenTrabs.has(d.id as string),
   }));
 
   return (
