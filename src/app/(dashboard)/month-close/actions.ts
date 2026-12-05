@@ -102,3 +102,51 @@ export async function applyMonthClose(
 
   return { rows: (data ?? []) as MonthCloseResultRow[], error: null };
 }
+
+/**
+ * حالة كل سائق في الشهر المختار (0069) — تُقرأ قبل أي اختيار.
+ *
+ * 🔑 «مقفول» ليست كلمة واحدة: التربات والراتب بابان قد يُصفّى أحدهما
+ *    دون الآخر، فتعود حالتاهما منفصلتين وتُعدّ الشاشة السائق متبقّياً ما
+ *    دام أحدهما ناقصاً.
+ */
+export type MonthCloseStatusRow = {
+  driver_id: string;
+  driver_name: string;
+  employment_type: "internal" | "external";
+  open_trips: number;
+  open_trabs: number;
+  open_custody: number;
+  open_adjustments: number;
+  settlements_count: number;
+  has_salary_row: boolean;
+  salary_remaining: number;
+  trabs_done: boolean;
+  salary_done: boolean;
+  had_anything: boolean;
+};
+
+export async function getMonthCloseStatus(
+  from: string,
+  to: string
+): Promise<{ rows: MonthCloseStatusRow[]; error: string | null }> {
+  if (!from || !to) return { rows: [], error: "الفترة مطلوبة" };
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("fn_month_close_status", {
+    p_from: from,
+    p_to: to,
+  });
+
+  if (error) {
+    return {
+      rows: [],
+      error:
+        error.code === "PGRST202"
+          ? "شغّل ملف SQL رقم 0069 (حالة إقفال الشهر) ثم أعد المحاولة"
+          : "تعذّر قراءة حالة السائقين",
+    };
+  }
+
+  return { rows: (data ?? []) as MonthCloseStatusRow[], error: null };
+}

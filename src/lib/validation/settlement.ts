@@ -31,6 +31,12 @@ export type SettlementPreview = {
   driver_expenses: number;
   total_advances: number;
   total_deductions: number;
+  /** الراتب داخل السند (0068) — متبقّي راتب شهر تاريخ البداية */
+  salary_amount?: number | null;
+  salary_year?: number | null;
+  salary_month?: number | null;
+  /** سبب غياب الراتب أو صفريّته — يُعرض كما هو */
+  salary_note?: string | null;
   net_amount: number;
 };
 
@@ -48,6 +54,10 @@ export type SettlementRecord = {
   driver_expenses: number;
   total_advances: number;
   total_deductions: number;
+  /** الراتب المدفوع ضمن السند (0068). السندات الأقدم: صفر */
+  salary_amount?: number | null;
+  salary_year?: number | null;
+  salary_month?: number | null;
   /** إجمالي المستحق وقت التصفية */
   net_amount: number;
   // السداد الجزئي (0048). السندات الأقدم: paid = net و carried = 0

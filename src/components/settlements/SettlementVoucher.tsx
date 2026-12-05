@@ -2,7 +2,12 @@ import { formatCurrency, formatNumber } from "@/lib/format";
 import { custodyReasonLabels } from "@/lib/validation/custody";
 import type { SettlementRecord } from "@/lib/validation/settlement";
 
-// سند تصفية التربات — مستند يخرج للسائق.
+const MONTHS = [
+  "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+  "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
+];
+
+// سند التصفية (تربات وعهدة وراتب الشهر) — مستند يخرج للسائق.
 // لا يحتوي ولا يستقبل إطلاقاً: سعر الرحلة، ربح الرحلة، الديزل (قاعدتا #3 و#11).
 // الأرقام هنا هي المجمّدة وقت التصفية، مش محسوبة من جديد — عشان لو رحلة اتعدّلت
 // بعد الصرف، السند يفضل شاهداً على المبلغ اللي اتصرف فعلاً.
@@ -66,7 +71,11 @@ export function SettlementVoucher({
             )}
           </div>
           <div className="text-left">
-            <div className="text-xs text-zinc-400">سند تصفية تربات</div>
+            <div className="text-xs text-zinc-400">
+              {Number(settlement.salary_amount ?? 0) > 0
+                ? "سند تصفية تربات وراتب"
+                : "سند تصفية تربات"}
+            </div>
             <div className="text-base font-bold" dir="ltr">
               {settlement.settlement_number}
             </div>
@@ -191,6 +200,21 @@ export function SettlementVoucher({
             currencySymbol={currencySymbol}
             sign="minus"
           />
+
+          {/* الراتب بندٌ في السند (0068) — باسم شهره، فلا يُخلط بشهر آخر.
+              السندات قبله صفر، فلا يظهر السطر فيها إطلاقاً. */}
+          {Number(settlement.salary_amount ?? 0) > 0 && (
+            <SummaryRow
+              label={
+                settlement.salary_year && settlement.salary_month
+                  ? `راتب ${MONTHS[settlement.salary_month - 1]} ${settlement.salary_year}`
+                  : "الراتب"
+              }
+              value={Number(settlement.salary_amount)}
+              currencySymbol={currencySymbol}
+              sign="plus"
+            />
+          )}
 
           {Number(settlement.carried_in ?? 0) > 0 && (
             <SummaryRow

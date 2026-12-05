@@ -9,6 +9,8 @@ import { formatCurrency, formatNumber } from "@/lib/format";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   getMonthClosePreview,
+  getMonthCloseStatus,
+  type MonthCloseStatusRow,
   applyMonthClose,
   type MonthClosePreviewRow,
   type MonthCloseResultRow,
@@ -62,10 +64,23 @@ export function MonthCloseWorkflow({
   const [applying, setApplying] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [results, setResults] = useState<MonthCloseResultRow[] | null>(null);
+  // حالة الشهر لكل سائق (0069) — تُقرأ قبل أي اختيار، فتُعرف قبل العمل
+  const [status, setStatus] = useState<MonthCloseStatusRow[]>([]);
+  const [remainingOnly, setRemainingOnly] = useState(true);
 
-  const visible = drivers.filter((d) =>
-    kind === "all" ? true : d.employment_type === kind
-  );
+  const statusOf = (id: string) => status.find((s) => s.driver_id === id);
+
+  /** متبقٍّ = ناقصه التربات أو الراتب. ومَن لا شيء عليه ليس متبقّياً. */
+  const isRemaining = (id: string) => {
+    const st = statusOf(id);
+    if (!st) return true; // قبل وصول الحالة لا نُخفي أحداً
+    if (!st.had_anything) return false;
+    return !st.trabs_done || !st.salary_done;
+  };
+
+  const visible = drivers
+    .filter((d) => (kind === "all" ? true : d.employment_type === kind))
+    .filter((d) => (remainingOnly ? isRemaining(d.id) : true));
   const visibleIds = visible.map((d) => d.id);
   const selectedIds = visibleIds.filter((id) => selected[id]);
   const allSelected = visible.length > 0 && selectedIds.length === visible.length;
@@ -94,6 +109,21 @@ export function MonthCloseWorkflow({
     void refresh();
   }, [refresh]);
 
+  /** الحالة تتبع الشهر وحده — لا الاختيار، فهي التي يُبنى عليها الاختيار */
+  const refreshStatus = useCallback(async () => {
+    const res = await getMonthCloseStatus(from, to);
+    if (res.error) {
+      toast.error(res.error);
+      setStatus([]);
+      return;
+    }
+    setStatus(res.rows);
+  }, [from, to]);
+
+  useEffect(() => {
+    void refreshStatus();
+  }, [refreshStatus]);
+
   const totals = preview.reduce(
     (acc, r) => ({
       trab: acc.trab + Number(r.trab_net || 0),
@@ -103,6 +133,15 @@ export function MonthCloseWorkflow({
   );
 
   const missingSalary = preview.filter((r) => !r.has_salary_row).length;
+
+  const kindDrivers = drivers.filter((d) =>
+    kind === "all" ? true : d.employment_type === kind
+  );
+  const remainingCount = kindDrivers.filter((d) => isRemaining(d.id)).length;
+  const closedCount = kindDrivers.filter((d) => {
+    const st = statusOf(d.id);
+    return st?.had_anything && st.trabs_done && st.salary_done;
+  }).length;
 
   const handleApply = async () => {
     setConfirm(false);
@@ -127,6 +166,8 @@ export function MonthCloseWorkflow({
     toast.success(`تم إقفال ${formatNumber(res.rows.length)} سائقاً — ${formatNumber(settled)} سند تصفية`);
     setSelected({});
     setPreview([]);
+    // الحالة أولاً: مَن أُقفل الآن يخرج من قائمة المتبقّين فوراً
+    void refreshStatus();
     router.refresh();
   };
 
@@ -167,6 +208,38 @@ export function MonthCloseWorkflow({
             <option value="external">الخارجيون</option>
             <option value="all">الكل</option>
           </select>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-zinc-500">العرض</span>
+          <div className="flex items-center gap-2">
+            <label className="flex items-center gap-1.5 text-sm text-zinc-700">
+              <input
+                type="checkbox"
+                checked={remainingOnly}
+                onChange={(e) => {
+                  setRemainingOnly(e.target.checked);
+                  setSelected({});
+                }}
+                className="size-4 rounded border-zinc-300 accent-zinc-900"
+              />
+              المتبقّون فقط
+            </label>
+            <button
+              type="button"
+              onClick={() =>
+                setSelected(
+                  Object.fromEntries(
+                    visible.filter((d) => isRemaining(d.id)).map((d) => [d.id, true])
+                  )
+                )
+              }
+              disabled={remainingCount === 0}
+              className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+            >
+              حدّد المتبقّين ({formatNumber(remainingCount)})
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-col gap-1.5">
@@ -239,6 +312,7 @@ export function MonthCloseWorkflow({
                 />
               </th>
               <th className="px-4 py-3 font-medium">السائق</th>
+              <th className="px-4 py-3 font-medium">حالة الشهر</th>
               <th className="px-4 py-3 font-medium">الرحلات</th>
               <th className="px-4 py-3 font-medium">التربات</th>
               <th className="px-4 py-3 font-medium">العهدة</th>
@@ -251,8 +325,10 @@ export function MonthCloseWorkflow({
           <tbody>
             {visible.length === 0 ? (
               <tr>
-                <td colSpan={9} className="py-10 text-center text-zinc-400">
-                  لا يوجد سائقون في هذه الفئة
+                <td colSpan={10} className="py-10 text-center text-zinc-400">
+                  {remainingOnly
+                    ? "لا سائق متبقٍّ في هذا الشهر — أُقفلوا جميعاً"
+                    : "لا يوجد سائقون في هذه الفئة"}
                 </td>
               </tr>
             ) : (
@@ -287,6 +363,9 @@ export function MonthCloseWorkflow({
                           لا راتب مسجَّل
                         </span>
                       )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusCell st={statusOf(d.id)} />
                     </td>
                     <td className="px-4 py-3 text-zinc-600" dir="ltr">
                       {p ? formatNumber(p.trips_count) : "—"}
@@ -424,5 +503,46 @@ export function MonthCloseWorkflow({
         }${paySalary ? `ورواتب بإجمالي ${formatCurrency(totals.salary, currencySymbol)}. ` : ""}هل تريد المتابعة؟`}
       />
     </div>
+  );
+}
+
+/**
+ * حالة السائق في الشهر — بابان لا كلمة واحدة.
+ *
+ * «مقفول» وحدها كانت ستُخفي أن التربات صُفّيت والراتب لم يُدفع (أو العكس)،
+ * وهي الحالة الشائعة حين يُصفّى سائقٌ من صفحته.
+ */
+function StatusCell({ st }: { st?: MonthCloseStatusRow }) {
+  if (!st) return <span className="text-xs text-zinc-400">—</span>;
+
+  if (!st.had_anything) {
+    return <span className="text-xs text-zinc-400">لا شيء عليه</span>;
+  }
+
+  if (st.trabs_done && st.salary_done) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800">
+        <CheckCircle2 size={12} /> مقفول
+      </span>
+    );
+  }
+
+  const parts: string[] = [];
+  if (!st.trabs_done) {
+    const bits: string[] = [];
+    if (st.open_trips > 0) bits.push(`${formatNumber(st.open_trips)} رحلة`);
+    if (st.open_custody > 0) bits.push(`${formatNumber(st.open_custody)} عهدة`);
+    if (st.open_adjustments > 0) bits.push(`${formatNumber(st.open_adjustments)} سلفة/خصم`);
+    parts.push(bits.length > 0 ? `تربات (${bits.join("، ")})` : "تربات");
+  }
+  if (!st.salary_done) parts.push("راتب");
+
+  return (
+    <span className="inline-flex flex-col gap-0.5">
+      <span className="inline-flex w-fit items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900">
+        <AlertTriangle size={12} /> متبقٍّ
+      </span>
+      <span className="text-[10px] text-zinc-500">{parts.join(" + ")}</span>
+    </span>
   );
 }

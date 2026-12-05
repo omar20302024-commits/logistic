@@ -45,9 +45,9 @@ export function SettlementsSection({
     <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
       <div className="mb-3 flex items-center justify-between">
         <div>
-          <h3 className="text-sm font-bold text-zinc-900">تصفيات التربات</h3>
+          <h3 className="text-sm font-bold text-zinc-900">تصفيات التربات والراتب</h3>
           <p className="text-xs text-zinc-400">
-            سندات التصفية بأرقام مجمّدة وقت الصرف — الراتب يبقى مستقلاً عنها
+            سندات بأرقام مجمّدة وقت الصرف — تصفّي التربات والعهدة وراتب الشهر معاً (0068)
           </p>
         </div>
         <button
@@ -123,7 +123,7 @@ export function SettlementsSection({
         onClose={() => setDeleting(null)}
         onConfirm={handleDelete}
         title="إلغاء التصفية"
-        description={`سيُحذف سند ${deleting?.settlement_number ?? ""} الخاص بـ${driverName}، وترجع رحلاته وحركات عهدته قابلة للتصفية مرة أخرى، وتعود سلفه وخصوماته للخصم من الراتب. هل تريد المتابعة؟`}
+        description={`سيُحذف سند ${deleting?.settlement_number ?? ""} الخاص بـ${driverName}، وترجع رحلاته وحركات عهدته قابلة للتصفية مرة أخرى، وتعود سلفه وخصوماته للخصم من الراتب، ويعود راتب الشهر غير مدفوع إن كان السند قد دفعه. هل تريد المتابعة؟`}
       />
     </div>
   );

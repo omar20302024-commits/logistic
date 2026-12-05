@@ -14,6 +14,11 @@ import {
 } from "@/app/(dashboard)/drivers/settlement-actions";
 import type { LedgerCandidate, SettlementPreview } from "@/lib/validation/settlement";
 
+const MONTHS = [
+  "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+  "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
+];
+
 function firstOfMonth(): string {
   const d = new Date();
   return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10);
@@ -152,13 +157,20 @@ export function SettlementFormModal({
   // ما ستصرفه الدالة فعلاً: صافي الفترة زائد المحمول من تصفية ناقصة سابقة
   const totalDue = (preview?.net_amount ?? 0) + carriedBalance;
 
+  /** «راتب نوفمبر 2026» — شهر تاريخ البداية، كما تحسبه الدالة */
+  const salaryLabel =
+    preview?.salary_year && preview?.salary_month
+      ? `راتب ${MONTHS[preview.salary_month - 1]} ${preview.salary_year}`
+      : "الراتب";
+
   const nothingToSettle =
     preview !== null &&
     preview.trips_count === 0 &&
     preview.custody_credits === 0 &&
     preview.custody_debits === 0 &&
     preview.total_advances === 0 &&
-    preview.total_deductions === 0;
+    preview.total_deductions === 0 &&
+    Number(preview.salary_amount ?? 0) === 0;
 
   return (
     <Modal open={open} onClose={onClose} title="تصفية تربات" maxWidth="max-w-2xl">
@@ -268,6 +280,22 @@ export function SettlementFormModal({
                 currencySymbol={currencySymbol}
                 sign="minus"
               />
+              {/* الراتب بندٌ في السند (0068): كشف الحساب يجمعهما في «إجمالي
+                  المستحق»، فلا يصحّ أن يصفّي السند نصف الرقم وحده */}
+              {Number(preview.salary_amount ?? 0) > 0 ? (
+                <PreviewRow
+                  label={salaryLabel}
+                  value={Number(preview.salary_amount)}
+                  currencySymbol={currencySymbol}
+                />
+              ) : (
+                preview.salary_note && (
+                  <div className="flex items-center justify-between py-1.5">
+                    <span className="text-xs text-zinc-600">{salaryLabel}</span>
+                    <span className="text-[11px] text-zinc-400">{preview.salary_note}</span>
+                  </div>
+                )
+              )}
               <div className="flex items-center justify-between pt-2">
                 <span className="text-sm font-bold text-zinc-900">الصافي المستحق للسائق</span>
                 <span
