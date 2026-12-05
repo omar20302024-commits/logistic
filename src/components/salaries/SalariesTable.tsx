@@ -309,6 +309,7 @@ export function SalariesTable({
             ? ""
             : " (لم تحدّد شهراً في الفلتر، فسيُستخدم الشهر الحالي.)"
         }`}
+        confirmLabel="توليد الرواتب"
       />
 
       <ConfirmDialog

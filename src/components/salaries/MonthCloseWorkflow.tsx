@@ -501,6 +501,7 @@ export function MonthCloseWorkflow({
             ? `سند تصفية بإجمالي ${formatCurrency(totals.trab, currencySymbol)} يضمّ التربات والعهدة والسلف والخصومات، وتُوسَم كلها فلا تُصرف ثانيةً. `
             : ""
         }${paySalary ? `ورواتب بإجمالي ${formatCurrency(totals.salary, currencySymbol)}. ` : ""}هل تريد المتابعة؟`}
+        confirmLabel="تأكيد الإقفال"
       />
     </div>
   );

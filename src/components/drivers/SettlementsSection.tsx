@@ -124,6 +124,7 @@ export function SettlementsSection({
         onConfirm={handleDelete}
         title="إلغاء التصفية"
         description={`سيُحذف سند ${deleting?.settlement_number ?? ""} الخاص بـ${driverName}، وترجع رحلاته وحركات عهدته قابلة للتصفية مرة أخرى، وتعود سلفه وخصوماته للخصم من الراتب، ويعود راتب الشهر غير مدفوع إن كان السند قد دفعه. هل تريد المتابعة؟`}
+        confirmLabel="تأكيد الإلغاء"
       />
     </div>
   );
