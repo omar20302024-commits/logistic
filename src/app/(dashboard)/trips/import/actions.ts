@@ -5,6 +5,10 @@ import { createClient } from "@/lib/supabase/server";
 import { parseTripsFile, type ParsedTripRow } from "@/lib/import/parseTripsFile";
 import { parseTripsXlsx } from "@/lib/import/parseTripsXlsx";
 import { parseCarrierXlsx, isCarrierLayout } from "@/lib/import/parseCarrierXlsx";
+import {
+  parseReconciliationXlsx,
+  isReconciliationLayout,
+} from "@/lib/import/parseReconciliationXlsx";
 import * as XLSX from "xlsx";
 import { normalizeArabic } from "@/lib/arabic";
 import { destinationCount, resolveBasePayment, type RouteRate } from "@/lib/trip-calc";
@@ -47,6 +51,11 @@ export async function parseImportFile(formData: FormData): Promise<ParseFileResu
     // وتقرير الرحلات الذي يصدّره النظام. التمييز بالرؤوس لا بالامتداد.
     try {
       const wb = XLSX.read(ab as ArrayBuffer, { type: "array" });
+
+      // مطابقة الحركة: ورقة لكل عميل، فتُفحص أوراق الملف كلها لا الأولى
+      // وحدها — ولهذا يأتي قبل البقية ويأخذ المصنَّف كاملاً
+      if (isReconciliationLayout(wb)) return parseReconciliationXlsx(wb);
+
       const sheet = wb.Sheets[wb.SheetNames[0]];
       if (sheet) {
         const grid = XLSX.utils.sheet_to_json<string[]>(sheet, {
