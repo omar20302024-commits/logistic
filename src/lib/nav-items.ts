@@ -73,6 +73,8 @@ export const navGroups: NavGroup[] = [
       { label: "تقرير الشركات", href: "/reports/companies", icon: BarChart3 },
       { label: "ربحية الرحلات", href: "/reports/profitability", icon: BarChart3 },
       { label: "تقرير الترب", href: "/reports/driver-payments", icon: Banknote },
+      { label: "تربات السائقين (بالسطر)", href: "/reports/trab-lines", icon: Banknote },
+      { label: "ربح الرحلات الخارجية", href: "/reports/external-profit", icon: Handshake },
       { label: "ترب خطوط السير", href: "/reports/driver-rates", icon: Route },
       { label: "تقرير الديزل الشهري", href: "/reports/diesel-monthly", icon: Fuel },
       { label: "إيراد السائق/السيارة", href: "/reports/driver-income", icon: Wallet },
