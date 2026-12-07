@@ -30,6 +30,8 @@ type DriverOption = Option & {
   route_rates: RouteRate[];
 };
 
+const MONTH_NAMES_AR = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
+
 type EditableRow = ParsedTripRow & {
   driverId: string; // "" يعني سيتم إنشاء سائق جديد باسم driverName
   include: boolean;
@@ -61,6 +63,10 @@ export function ImportWorkflow({
   const [rows, setRows] = useState<EditableRow[]>([]);
   const [companyId, setCompanyId] = useState("");
   const [newCompanyName, setNewCompanyName] = useState("");
+
+  // نطاق التاريخ (اختياري): الملف قد يحمل شهرين، والمطلوب شهرٌ منهما
+  const [rangeFrom, setRangeFrom] = useState("");
+  const [rangeTo, setRangeTo] = useState("");
 
   /**
    * ربط عملاء الملف بعملاء النظام — تقرير شركة النقل يحمل العميل في كل صف،
@@ -187,6 +193,35 @@ export function ImportWorkflow({
 
   const unmatchedCount = rows.filter((r) => r.include && calcRow(r).unmatched).length;
 
+  /** مدى تواريخ الملف وشهوره — تُعرض كما هي ليختار منها بلا كتابة */
+  const fileDates = rows.map((r) => r.date).filter(Boolean).sort();
+  const fileFrom = fileDates[0] ?? "";
+  const fileTo = fileDates[fileDates.length - 1] ?? "";
+  const fileMonths = Array.from(new Set(fileDates.map((d) => d.slice(0, 7)))).sort();
+
+  const inRange = (date: string) =>
+    (!rangeFrom || date >= rangeFrom) && (!rangeTo || date <= rangeTo);
+
+  const outOfRange = rows.filter((r) => r.date && !inRange(r.date)).length;
+
+  /**
+   * النطاق يعمل بتعليم الصفوف لا بإخفائها: فالعدّادات والحفظ ولوحة
+   * العملاء كلها تقرأ `include` أصلاً، فلا يفترق المعروض عمّا يُحفظ.
+   * وبعد تطبيقه يبقى بإمكانك إلغاء تحديد صفٍّ بعينه كالمعتاد.
+   */
+  const applyRange = (from: string, to: string) => {
+    setRangeFrom(from);
+    setRangeTo(to);
+    setRows((prev) =>
+      prev.map((r) => ({
+        ...r,
+        include: !r.date
+          ? r.include
+          : (!from || r.date >= from) && (!to || r.date <= to),
+      }))
+    );
+  };
+
   const handleConfirm = async () => {
     const included = rows.filter((r) => r.include);
     if (included.length === 0) {
@@ -266,6 +301,91 @@ export function ImportWorkflow({
 
   return (
     <div className="flex flex-col gap-4">
+      {/* نطاق التاريخ: الملف قد يحمل شهرين والمطلوب شهرٌ منهما */}
+      {fileDates.length > 0 && (
+        <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
+          <div className="mb-3">
+            <h3 className="text-sm font-bold text-zinc-900">فترة الاستيراد</h3>
+            <p className="text-xs text-zinc-500">
+              الملف يغطّي <span dir="ltr">{fileFrom}</span> ← <span dir="ltr">{fileTo}</span>
+              {" "}
+              — اتركها فارغة لاستيراد كل الأيام، أو حدّد نطاقاً.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs font-medium text-zinc-500">من تاريخ</label>
+              <input
+                type="date"
+                dir="ltr"
+                value={rangeFrom}
+                min={fileFrom}
+                max={fileTo}
+                onChange={(e) => applyRange(e.target.value, rangeTo)}
+                className="rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs font-medium text-zinc-500">إلى تاريخ</label>
+              <input
+                type="date"
+                dir="ltr"
+                value={rangeTo}
+                min={fileFrom}
+                max={fileTo}
+                onChange={(e) => applyRange(rangeFrom, e.target.value)}
+                className="rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
+              />
+            </div>
+
+            {fileMonths.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs text-zinc-500">شهور الملف:</span>
+                {fileMonths.map((m) => {
+                  const [y, mo] = m.split("-").map(Number);
+                  const last = new Date(y, mo, 0).getDate();
+                  const first = `${m}-01`;
+                  const end = `${m}-${String(last).padStart(2, "0")}`;
+                  const active = rangeFrom === first && rangeTo === end;
+                  const count = rows.filter((r) => r.date.startsWith(m)).length;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => applyRange(active ? "" : first, active ? "" : end)}
+                      className={`rounded-full px-3 py-1 text-xs font-medium ${
+                        active
+                          ? "bg-zinc-900 text-white"
+                          : "border border-zinc-300 text-zinc-700 hover:bg-zinc-50"
+                      }`}
+                    >
+                      {MONTH_NAMES_AR[mo - 1]} {y} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {(rangeFrom || rangeTo) && (
+              <button
+                type="button"
+                onClick={() => applyRange("", "")}
+                className="rounded-lg border border-zinc-300 px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+              >
+                كل الأيام
+              </button>
+            )}
+
+            {outOfRange > 0 && (
+              <span className="mr-auto rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                {outOfRange} رحلة خارج النطاق — لن تُستورد
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
       {fileCompanies.length > 0 ? (
         /* تقرير شركة النقل: العميل عمودٌ في كل صف، فيُربط كلُّ اسمٍ مرة واحدة */
         <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
