@@ -47,6 +47,7 @@ export const navGroups: NavGroup[] = [
       { label: "الرحلات", href: "/trips", icon: Truck },
       { label: "استيراد رحلات (Excel)", href: "/trips/import", icon: Upload },
       { label: "مزامنة جوجل شيت", href: "/trips/sync", icon: RefreshCw },
+      { label: "مزامنة أودو", href: "/trips/odoo", icon: RefreshCw },
       { label: "الرواتب", href: "/salaries", icon: Wallet },
       { label: "إيرادات العملاء", href: "/revenues", icon: Receipt },
       { label: "إقفال الشهر", href: "/month-close", icon: Lock },

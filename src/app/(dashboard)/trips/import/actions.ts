@@ -106,6 +106,11 @@ export type ImportRowInput = {
   newCompanyName?: string;
   /** رقم لوحة السيارة من عمود «المركبة» — يُربط بسيارة موجودة إن طابقها */
   plateNo?: string;
+  /**
+   * مفتاح المصدر — رقم سجلّ أودو مثلاً. يُحفظ مع الرحلة فتُعرف لاحقاً
+   * أنها استُوردت، فلا تتكرّر عند المزامنة التالية.
+   */
+  sourceKey?: string | null;
 };
 
 export type ConfirmImportResult =
@@ -327,6 +332,8 @@ export async function confirmImport(
         requester: row.requester || null,
         status: row.status,
         notes: row.notes || null,
+        // المصدر يُحفظ حين يوجد فقط — الاستيراد من ملف يبقى بلا مفتاح كما كان
+        ...(row.sourceKey ? { source_key: row.sourceKey } : {}),
       })
       .select("id")
       .single();

@@ -10,6 +10,7 @@ import {
   confirmImport,
   type ImportRowInput,
 } from "@/app/(dashboard)/trips/import/actions";
+import { getOdooPreview } from "@/app/(dashboard)/trips/odoo/actions";
 import type { ParsedTripRow } from "@/lib/import/parseTripsFile";
 import {
   driverExtraStops,
@@ -48,12 +49,23 @@ export function ImportWorkflow({
   companies,
   vendors = [],
   globalRouteRates = [],
+  source = "file",
+  odooReady = false,
+  odooMissing = [],
 }: {
   drivers: DriverOption[];
   companies: Option[];
   vendors?: Option[];
   /** خطوط السير العامة (0035) — لسائقي الشركة فقط */
   globalRouteRates?: RouteRate[];
+  /**
+   * مصدر الرحلات: ملف يرفعه المستخدم، أو أودو مباشرةً.
+   * والمعاينة بعد الجلب واحدة في الحالتين — فلا شاشتان تفترقان.
+   */
+  source?: "file" | "odoo";
+  /** أودو: هل ضُبطت بيانات الدخول على الاستضافة؟ */
+  odooReady?: boolean;
+  odooMissing?: string[];
 }) {
   const router = useRouter();
 
@@ -67,6 +79,14 @@ export function ImportWorkflow({
   // نطاق التاريخ (اختياري): الملف قد يحمل شهرين، والمطلوب شهرٌ منهما
   const [rangeFrom, setRangeFrom] = useState("");
   const [rangeTo, setRangeTo] = useState("");
+
+  // فترة الجلب من أودو — الشهر الحالي حتى اليوم
+  const [odooFrom, setOdooFrom] = useState(() => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10);
+  });
+  const [odooTo, setOdooTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [odooNote, setOdooNote] = useState("");
 
   /**
    * ربط عملاء الملف بعملاء النظام — تقرير شركة النقل يحمل العميل في كل صف،
@@ -142,6 +162,63 @@ export function ImportWorkflow({
     } finally {
       setParsing(false);
       e.target.value = "";
+    }
+  };
+
+  /**
+   * جلب من أودو — ثم **نفس** شاشة المعاينة بالحرف.
+   *
+   * 🔑 الرحلات التي استُوردت من قبل تأتي مُعلَّمة فتُستبعَد افتراضياً ولا
+   *    تُحذف من القائمة: تراها وتعرف لِمَ لم تُستورد، وتستطيع تحديدها
+   *    عمداً إن أردت. والإخفاء كان سيجعل العدد المفقود لغزاً.
+   */
+  const handleOdooFetch = async () => {
+    setParsing(true);
+    try {
+      const result = await getOdooPreview(odooFrom, odooTo);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+
+      const editable: EditableRow[] = result.rows.map((r) => {
+        const existing = drivers.find(
+          (d) => d.name.trim().toLowerCase() === r.driverName.trim().toLowerCase()
+        );
+        return {
+          ...r,
+          driverId: existing?.id ?? "",
+          include: !r.alreadyImported,
+          employmentType: "internal",
+          vendorId: "",
+          basePaymentOverride: r.vendorCost > 0 ? r.vendorCost : null,
+        };
+      });
+      setRows(editable);
+
+      const names = result.companyNames;
+      setFileCompanies(names);
+      setCompanyMap(
+        Object.fromEntries(
+          names.map((n) => {
+            const match = companies.find(
+              (c) => c.name.trim().toLowerCase() === n.trim().toLowerCase()
+            );
+            return [n, match?.id ?? ""];
+          })
+        )
+      );
+
+      const notes: string[] = [`${result.newCount} رحلة جديدة`];
+      if (result.alreadyCount > 0) notes.push(`${result.alreadyCount} مستوردة من قبل`);
+      if (result.missingFields.length > 0) {
+        notes.push(`حقول لم تُعرف في أودو: ${result.missingFields.join("، ")}`);
+      }
+      setOdooNote(notes.join(" · "));
+
+      setStep("preview");
+    } finally {
+      setParsing(false);
     }
   };
 
@@ -261,6 +338,8 @@ export function ImportWorkflow({
       newCompanyName:
         r.companyName && !companyMap[r.companyName] ? r.companyName : undefined,
       plateNo: r.plateNo,
+      // مزامنة أودو: يُحفظ مع الرحلة فلا تتكرّر في المزامنة التالية
+      sourceKey: r.sourceKey ?? null,
     }));
 
     const result = await confirmImport(companyId, newCompanyName, payload);
@@ -283,6 +362,66 @@ export function ImportWorkflow({
     router.push("/trips");
   };
 
+  if (step === "upload" && source === "odoo") {
+    return (
+      <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
+        {!odooReady ? (
+          <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+            <p className="font-medium">إعدادات أودو ناقصة على الاستضافة</p>
+            <p className="mt-1 text-xs">
+              أضِف المتغيّرات التالية ثم أعد النشر:{" "}
+              <span dir="ltr" className="font-mono">
+                {odooMissing.join(" · ")}
+              </span>
+            </p>
+            <p className="mt-1 text-xs">
+              كلمة المرور تُكتب في إعدادات الاستضافة وحدها — لا في النظام ولا في أي رسالة.
+            </p>
+          </div>
+        ) : (
+          <>
+            <h3 className="mb-1 text-sm font-bold text-zinc-900">جلب الرحلات من أودو</h3>
+            <p className="mb-4 text-xs text-zinc-500">
+              تُقرأ قراءةً فقط. والرحلات التي استُوردت من قبل تُستبعَد تلقائياً — رقم
+              السجلّ في أودو ثابت لا يتحرّك.
+            </p>
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium text-zinc-500">من تاريخ</label>
+                <input
+                  type="date"
+                  dir="ltr"
+                  value={odooFrom}
+                  onChange={(e) => setOdooFrom(e.target.value)}
+                  className="rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium text-zinc-500">إلى تاريخ</label>
+                <input
+                  type="date"
+                  dir="ltr"
+                  value={odooTo}
+                  onChange={(e) => setOdooTo(e.target.value)}
+                  className="rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleOdooFetch}
+                disabled={parsing}
+                className="inline-flex items-center gap-2 rounded-lg bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
+              >
+                {parsing ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
+                {parsing ? "جارٍ الجلب..." : "جلب الرحلات"}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
+
   if (step === "upload") {
     return (
       <div className="rounded-2xl border-2 border-dashed border-zinc-300 bg-white p-12 text-center">
@@ -301,6 +440,12 @@ export function ImportWorkflow({
 
   return (
     <div className="flex flex-col gap-4">
+      {odooNote && (
+        <div className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 text-sm text-zinc-700 shadow-sm">
+          <span className="font-medium text-zinc-900">نتيجة الجلب من أودو:</span> {odooNote}
+        </div>
+      )}
+
       {/* نطاق التاريخ: الملف قد يحمل شهرين والمطلوب شهرٌ منهما */}
       {fileDates.length > 0 && (
         <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">

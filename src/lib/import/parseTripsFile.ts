@@ -26,6 +26,10 @@ export type ParsedTripRow = {
   companyName?: string;
   plateNo?: string;
   trackingNo?: string;
+
+  // مزامنة أودو: رقم السجلّ الثابت ومعه هل استُورد من قبل
+  sourceKey?: string;
+  alreadyImported?: boolean;
 };
 
 export type ParseResult =
