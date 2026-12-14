@@ -67,6 +67,14 @@ const FIELD_LABELS = {
     "Revenues", "Revenue", "Transport Base Fare", "Amount",
   ],
   customerRef: ["مرجع العميل", "Customer Reference", "Client Reference"],
+  // بنود الإيراد في أودو تطابق بنود سعر الرحلة عندنا بنداً ببند
+  baseRevenue: ["الأجرة", "الاجرة", "Base Freight"],
+  multiStopRevenue: ["مواقع متعددة", "Multiple Stops"],
+  overnightRevenue: ["مبيت", "Overnight"],
+  returnRevenue: ["رجيع", "Return"],
+  loadingRevenue: ["تحميل", "Loading"],
+  unloadingRevenue: ["تنزيل", "Unloading"],
+  otherRevenue: ["إيراد آخر", "ايراد اخر", "Other Revenue"],
 } as const;
 
 const TECHNICAL_FALLBACK: Record<keyof typeof FIELD_LABELS, string[]> = {
@@ -78,11 +86,18 @@ const TECHNICAL_FALLBACK: Record<keyof typeof FIELD_LABELS, string[]> = {
   vehicle: ["vehicle_id", "vehicle"],
   from: ["origin_zone_id", "origin_zone", "origin_id"],
   to: ["destination_zone_id", "destination_zone", "destination_id"],
-  stops: ["delivery_points_number", "points_number", "stops_count"],
+  stops: ["dropoff_stop_count", "ltl_stop_count", "delivery_points_number", "points_number"],
   state: ["state", "status"],
   company: ["partner_id", "customer_id", "billed_to_id"],
-  amount: ["revenues", "amount_total", "price_total", "base_fare"],
+  amount: ["tms_revenue_freight", "freight_amount_untaxed", "freight_invoiced_amount", "amount_total"],
   customerRef: ["customer_reference", "client_order_ref"],
+  baseRevenue: ["revenue_base_freight"],
+  multiStopRevenue: ["revenue_multi_stop"],
+  overnightRevenue: ["revenue_overnight"],
+  returnRevenue: ["revenue_return"],
+  loadingRevenue: ["revenue_loading"],
+  unloadingRevenue: ["revenue_unloading"],
+  otherRevenue: ["revenue_other"],
 };
 
 type FieldInfo = { string?: string; type?: string; relation?: string };
@@ -111,28 +126,40 @@ const TYPE_HINTS: Partial<
 };
 
 /**
- * الحقل بأربع مراحل، من الأدقّ إلى الأوسع:
- *   1) تطابق التسمية حرفاً بحرف
- *   2) احتواء: «الإيرادات (SAR)» أو «عدد نقاط التسليم الفعلية»
- *   3) اسم تقني شائع
- *   4) نوع الحقل + كلمة دالّة في تسميته
+ * الحقل بأربع مراحل، من الأوثق إلى الأوسع:
+ *   1) الاسم التقني
+ *   2) تطابق التسمية حرفاً بحرف
+ *   3) احتواء التسمية
+ *   4) نوع الحقل + كلمة دالّة فيه
  *
- * ⚠️ والمرحلة الأولى وحدها كانت تُسقط عمودي «الفروع» و«السعر» في أول
- *    تشغيل حقيقي: التسمية في أودو ليست نسخةً حرفيةً مما يظهر في التصدير.
- *    والتوسّع هنا مضبوط: لا يُلتقط إلا حقلٌ نوعه مناسب وتسميته دالّة.
+ * ⚠️ والترتيب هذا تعلّمناه بالثمن: البداية كانت بالتسمية أولاً «لتصمد
+ *    أمام اختلاف القوالب»، فأعطت عمودَي السعر والفروع حقلين خطأ —
+ *    «إيراد آخر» (صفرٌ دائماً) و«عدد الإجراءات» (عدّاد إشعارات). والسبب
+ *    أن التسمية تتغيّر بالترجمة وبذوق من يُسمّي، أما الاسم التقني فثابت.
  */
 function pickField(
   fields: FieldsGet,
   key: keyof typeof FIELD_LABELS
 ): string | null {
-  const entries = Object.entries(fields);
+  const entries = Object.entries(fields).filter(
+    // حقول المحادثة والأنشطة ليست بيانات رحلة: `message_needaction_counter`
+    // («عدد الإجراءات») فاز بعمود «الفروع» لمجرّد أن تسميته فيها «Number».
+    ([name]) => !/^(message_|activity_|website_message)/.test(name)
+  );
   const labelOf = (info: FieldInfo) =>
     normalizeArabic(String(info.string ?? "").replace(/\s+/g, " ").trim());
 
-  // ⚠️ المرشَّحات في الحلقة الخارجية — والترتيب بينها **أولوية**.
+  // 1) الاسم التقني أولاً — وهذا انقلابٌ مقصود عن التصميم الأول.
+  //    التسمية تتغيّر بالترجمة وبذوق من يُسمّي، والاسم التقني لا يتغيّر
+  //    بإعادة التسمية. والتجربة حسمت: مطابقة التسمية أعطت «إيراد آخر»
+  //    (صفرٌ دائماً) بدل الإيراد الحقيقي، و«عدد الإجراءات» بدل الفروع.
+  for (const candidate of TECHNICAL_FALLBACK[key]) {
+    if (fields[candidate]) return candidate;
+  }
+
+  // ⚠️ ثم المرشَّحات في الحلقة الخارجية — والترتيب بينها **أولوية**.
   //    وكانت الحقول هي الخارجية، فيفوز أوّلُ حقلٍ يطابق أيَّ مرشَّح مهما
-  //    كان ضعيفاً: حقلٌ تسميته «Amount» سبق «الإيرادات» فجاء عمود السعر
-  //    أصفاراً وهو موجود. الأدقّ أولاً، لا الأسبق في ترتيب الموديل.
+  //    كان ضعيفاً. الأدقّ أولاً، لا الأسبق في ترتيب الموديل.
   for (const candidate of FIELD_LABELS[key]) {
     const c = normalizeArabic(candidate.replace(/\s+/g, " ").trim());
     for (const [name, info] of entries) {
@@ -147,10 +174,6 @@ function pickField(
       const label = labelOf(info);
       if (label && (label.includes(c) || c.includes(label))) return name;
     }
-  }
-
-  for (const candidate of TECHNICAL_FALLBACK[key]) {
-    if (fields[candidate]) return candidate;
   }
 
   const hint = TYPE_HINTS[key];
@@ -275,6 +298,15 @@ export async function fetchOdooTrips(
     company: pickField(fields, "company"),
     amount: pickField(fields, "amount"),
     customerRef: pickField(fields, "customerRef"),
+    // بنود الإيراد: تُقرأ مفصّلةً لا مجموعةً، فتدخل خانات السعر عندنا
+    // كما هي في أودو بدل أن تُحشر كلها في رقمٍ واحد
+    baseRevenue: pickField(fields, "baseRevenue"),
+    multiStopRevenue: pickField(fields, "multiStopRevenue"),
+    overnightRevenue: pickField(fields, "overnightRevenue"),
+    returnRevenue: pickField(fields, "returnRevenue"),
+    loadingRevenue: pickField(fields, "loadingRevenue"),
+    unloadingRevenue: pickField(fields, "unloadingRevenue"),
+    otherRevenue: pickField(fields, "otherRevenue"),
   };
 
   const dateField = col.plannedStart ?? col.actualStart;
@@ -330,7 +362,23 @@ export async function fetchOdooTrips(
       ?? utcToLocalDate(col.actualStart ? rec[col.actualStart] : null);
     if (!date) return;
 
-    const amount = col.amount ? toNumber(rec[col.amount]) : 0;
+    const num = (field: string | null) => (field ? toNumber(rec[field]) : 0);
+
+    // بنود الإيراد كما يفصّلها أودو — وهي بنود سعر الرحلة عندنا نفسها
+    const baseFare = num(col.baseRevenue);
+    const extraFee = num(col.multiStopRevenue);
+    // المبيت والرجيع والتحميل والتنزيل وغيرها بندٌ واحد عندنا
+    const returnFee =
+      num(col.overnightRevenue) +
+      num(col.returnRevenue) +
+      num(col.loadingRevenue) +
+      num(col.unloadingRevenue) +
+      num(col.otherRevenue);
+
+    const partsTotal = baseFare + extraFee + returnFee;
+    const headline = num(col.amount);
+    // إجمالي أودو هو المرجع إن وُجد، وإلا فمجموع بنوده
+    const amount = headline > 0 ? headline : partsTotal;
     const driverName = col.driver ? relationName(rec[col.driver]) : "";
     const companyName = col.company ? relationName(rec[col.company]) : "";
     const statusRaw = col.state ? relationName(rec[col.state]) : "";
@@ -340,6 +388,10 @@ export async function fetchOdooTrips(
     if (!driverName) reasons.push("السائق فارغ في أودو");
     if (!companyName) reasons.push("جهة الفوترة فارغة");
     if (amount <= 0) reasons.push("الإيراد صفر");
+    // الفرق يُعرض ولا يُصحَّح: رقم أودو أمانة، واختلافه عن بنوده خبرٌ يُقال
+    if (headline > 0 && partsTotal > 0 && Math.abs(headline - partsTotal) > 0.5) {
+      reasons.push("الإيراد لا يساوي مجموع بنوده");
+    }
     if (statusMapped === "cancelled") reasons.push("الرحلة ملغاة في أودو");
 
     rows.push({
@@ -348,10 +400,9 @@ export async function fetchOdooTrips(
       fromLocation: col.from ? relationName(rec[col.from]) : "",
       toLocation: col.to ? relationName(rec[col.to]) : "",
       driverName,
-      // عمود مبلغ واحد: لا مواقع إضافية ولا مرتجع هنا، فالإيراد هو السعر
-      baseFare: amount,
-      extraFee: 0,
-      returnFee: 0,
+      baseFare,
+      extraFee,
+      returnFee,
       totalPrice: amount,
       // الترب لا يأتي من أودو — يُحلّ من تسعيرة السائق ثم خط السير
       vendorCost: 0,
