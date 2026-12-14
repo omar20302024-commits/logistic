@@ -93,6 +93,9 @@ export function ImportWorkflow({
   const [odooMapping, setOdooMapping] = useState<
     { key: string; field: string; label: string }[]
   >([]);
+  const [odooNumeric, setOdooNumeric] = useState<
+    { field: string; label: string; type: string }[]
+  >([]);
 
   /**
    * ربط عملاء الملف بعملاء النظام — تقرير شركة النقل يحمل العميل في كل صف،
@@ -222,6 +225,7 @@ export function ImportWorkflow({
       }
       setOdooNote(notes.join(" · "));
       setOdooMapping(result.mapping);
+      setOdooNumeric(result.numericFields);
 
       setStep("preview");
     } finally {
@@ -476,6 +480,24 @@ export function ImportWorkflow({
                   >
                     {m.key} ← <span dir="ltr">{m.field}</span>
                     {m.label ? ` (${m.label})` : ""}
+                  </span>
+                ))}
+              </div>
+            </details>
+          )}
+          {odooNumeric.length > 0 && (
+            <details className="mt-1">
+              <summary className="cursor-pointer text-xs text-zinc-500 hover:text-zinc-800">
+                كل حقول المبالغ والأرقام في أودو ({odooNumeric.length}) — للتشخيص
+              </summary>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {odooNumeric.map((f) => (
+                  <span
+                    key={f.field}
+                    className="rounded-lg border border-zinc-200 px-2 py-1 text-[11px] text-zinc-500"
+                  >
+                    <span dir="ltr">{f.field}</span>
+                    {f.label ? ` — ${f.label}` : ""} <span dir="ltr">({f.type})</span>
                   </span>
                 ))}
               </div>

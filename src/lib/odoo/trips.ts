@@ -126,17 +126,26 @@ function pickField(
   key: keyof typeof FIELD_LABELS
 ): string | null {
   const entries = Object.entries(fields);
+  const labelOf = (info: FieldInfo) =>
+    normalizeArabic(String(info.string ?? "").replace(/\s+/g, " ").trim());
 
-  for (const [name, info] of entries) {
-    if (labelMatches(info, FIELD_LABELS[key])) return name;
+  // ⚠️ المرشَّحات في الحلقة الخارجية — والترتيب بينها **أولوية**.
+  //    وكانت الحقول هي الخارجية، فيفوز أوّلُ حقلٍ يطابق أيَّ مرشَّح مهما
+  //    كان ضعيفاً: حقلٌ تسميته «Amount» سبق «الإيرادات» فجاء عمود السعر
+  //    أصفاراً وهو موجود. الأدقّ أولاً، لا الأسبق في ترتيب الموديل.
+  for (const candidate of FIELD_LABELS[key]) {
+    const c = normalizeArabic(candidate.replace(/\s+/g, " ").trim());
+    for (const [name, info] of entries) {
+      if (labelOf(info) === c) return name;
+    }
   }
 
-  for (const [name, info] of entries) {
-    const label = normalizeArabic(String(info.string ?? "").replace(/\s+/g, " ").trim());
-    if (!label) continue;
-    for (const candidate of FIELD_LABELS[key]) {
-      const c = normalizeArabic(candidate.replace(/\s+/g, " ").trim());
-      if (c.length >= 4 && (label.includes(c) || c.includes(label))) return name;
+  for (const candidate of FIELD_LABELS[key]) {
+    const c = normalizeArabic(candidate.replace(/\s+/g, " ").trim());
+    if (c.length < 4) continue;
+    for (const [name, info] of entries) {
+      const label = labelOf(info);
+      if (label && (label.includes(c) || c.includes(label))) return name;
     }
   }
 
@@ -207,6 +216,12 @@ export type OdooTripsResult = {
    * مبلغٍ أسوأ من عمودٍ فارغ.
    */
   mapping: { key: string; field: string; label: string }[];
+  /**
+   * كل حقول المبالغ والأرقام في الموديل — تشخيصٌ يُعرض عند الطلب.
+   * أُضيف بعد أن بقي عمودا «السعر» و«الفروع» صفرَين رغم ثلاث محاولات
+   * تخمين: رؤية الأسماء الحقيقية مرّةً أقصر من التخمين ثلاثاً.
+   */
+  numericFields: { field: string; label: string; type: string }[];
 };
 
 /**
@@ -357,7 +372,18 @@ export async function fetchOdooTrips(
     sourceKeys.push(`odoo:${config.db}:${rec.id}`);
   });
 
-  return { rows, model, missingFields, sourceKeys, mapping };
+  const numericFields = Object.entries(fields)
+    .filter(([, info]) =>
+      ["monetary", "float", "integer"].includes(String(info.type ?? ""))
+    )
+    .map(([field, info]) => ({
+      field,
+      label: String(info.string ?? ""),
+      type: String(info.type ?? ""),
+    }))
+    .slice(0, 60);
+
+  return { rows, model, missingFields, sourceKeys, mapping, numericFields };
 }
 
 /** «2026-12-14 00:00:00» بتوقيت الرياض → نصّه بتوقيت UTC */
