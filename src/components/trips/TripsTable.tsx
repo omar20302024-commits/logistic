@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
-import { Search, Plus, Pencil, Trash2, Truck } from "lucide-react";
+import { Search, Plus, Pencil, Trash2, Truck, Copy } from "lucide-react";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Pagination } from "@/components/ui/Pagination";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -264,6 +264,15 @@ export function TripsTable({
                         className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
                       >
                         <Pencil size={16} />
+                      </Link>
+                      {/* تكرار: نفس الرحلة بتاريخ آخر — تُفتح في النموذج
+                          مملوءةً بدل كتابتها من جديد، فيبقى التأكيد بيدك */}
+                      <Link
+                        href={`/trips/new?copy=${trip.id}`}
+                        title="تكرار الرحلة بتاريخ آخر"
+                        className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
+                      >
+                        <Copy size={16} />
                       </Link>
                       <button
                         type="button"

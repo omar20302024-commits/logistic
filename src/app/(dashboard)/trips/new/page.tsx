@@ -3,8 +3,20 @@ import { ArrowRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { TripForm } from "@/components/trips/TripForm";
 
-export default async function NewTripPage() {
+export default async function NewTripPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ copy?: string }>;
+}) {
+  const { copy } = await searchParams;
   const supabase = await createClient();
+
+  // تكرار رحلة: تُقرأ الأصلية ويُملأ بها النموذج، ويبقى **تاريخ اليوم**
+  // هو المقترح — فالتكرار سببه اختلاف التاريخ، وترك تاريخ الأصل كان
+  // يُغري بحفظ نسخةٍ في اليوم نفسه سهواً.
+  const { data: source } = copy
+    ? await supabase.from("trips").select("*").eq("id", copy).maybeSingle()
+    : { data: null };
 
   const [{ data: driversRaw }, { data: companies }, { data: vehicleTypes }, { data: settings }, { data: globalRouteRates }, { data: effectiveRates }] =
     await Promise.all([
@@ -62,7 +74,15 @@ export default async function NewTripPage() {
           <ArrowRight size={15} />
           العودة للرحلات
         </Link>
-        <h1 className="text-xl font-bold text-zinc-900">إضافة رحلة جديدة</h1>
+        <h1 className="text-xl font-bold text-zinc-900">
+          {source ? "تكرار رحلة" : "إضافة رحلة جديدة"}
+        </h1>
+        {source && (
+          <p className="text-sm text-zinc-500">
+            نسخةٌ من رحلةٍ سابقة بنفس السائق وخط السير والأسعار — غيّر التاريخ واحفظ.
+            الرحلة الأصلية لا تتأثّر.
+          </p>
+        )}
       </div>
 
       <TripForm
@@ -71,6 +91,35 @@ export default async function NewTripPage() {
         vehicleTypes={vehicleTypes ?? []}
         globalRouteRates={globalRouteRates ?? []}
         currencySymbol={settings?.currency_symbol ?? "ر.س"}
+        duplicate={!!source}
+        initialData={
+          source
+            ? {
+                id: source.id as string,
+                // رقم الرحلة لا يُنسخ: هو معرّفها عند العميل، ونسخه يصنع رقمين متطابقين
+                trip_number: "",
+                driver_id: (source.driver_id as string) ?? "",
+                company_id: (source.company_id as string) ?? "",
+                trip_date: new Date().toISOString().slice(0, 10),
+                from_location: (source.from_location as string) ?? "",
+                to_location: (source.to_location as string) ?? "",
+                branches_count: Number(source.branches_count) || 0,
+                vehicle_type_slug: (source.vehicle_type_slug as string | null) ?? null,
+                base_fare: Number(source.base_fare) || 0,
+                labor_fare: Number(source.labor_fare) || 0,
+                extra_location_fare: Number(source.extra_location_fare) || 0,
+                extra_loading_fare: Number(source.extra_loading_fare) || 0,
+                overnight_fare: Number(source.overnight_fare) || 0,
+                driver_base_payment: Number(source.driver_base_payment) || 0,
+                driver_overnight_payment: Number(source.driver_overnight_payment) || 0,
+                // الديزل لا يُنسخ: مصروفُ يومٍ بعينه لا وصفٌ للرحلة
+                diesel_amount: 0,
+                requester: (source.requester as string | null) ?? null,
+                status: "new",
+                notes: (source.notes as string | null) ?? null,
+              }
+            : undefined
+        }
       />
     </div>
   );

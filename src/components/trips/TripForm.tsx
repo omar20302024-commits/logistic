@@ -91,6 +91,7 @@ export function TripForm({
   vehicleTypes,
   globalRouteRates = [],
   initialData,
+  duplicate = false,
   currencySymbol,
 }: {
   drivers: DriverOption[];
@@ -99,8 +100,15 @@ export function TripForm({
   /** خطوط السير العامة (0035) — لسائقي الشركة فقط */
   globalRouteRates?: RouteRate[];
   initialData?: TripInitialData;
+  /**
+   * تكرار رحلة: النموذج يُملأ من رحلةٍ قائمة لكنه **يُنشئ** لا يُعدّل.
+   * فصلٌ لازم، لأن وجود `initialData` وحده كان يعني «تعديل» — ولو بقي
+   * كذلك لعدّل التكرارُ الرحلةَ الأصلية بدل أن يصنع واحدةً جديدة.
+   */
+  duplicate?: boolean;
   currencySymbol: string;
 }) {
+  const isEdit = !!initialData && !duplicate;
   const router = useRouter();
 
   const {
@@ -243,8 +251,8 @@ export function TripForm({
   }, [watchedDriverId, watchedFromLocation, watchedToLocation]);
 
   const onSubmit = async (values: TripFormValues) => {
-    const result = initialData
-      ? await updateTrip(initialData.id, values)
+    const result = isEdit
+      ? await updateTrip(initialData!.id, values)
       : await createTrip(values);
 
     if (result.error) {
@@ -252,7 +260,7 @@ export function TripForm({
       return;
     }
 
-    toast.success(initialData ? "تم تعديل الرحلة بنجاح" : "تم إضافة الرحلة بنجاح");
+    toast.success(isEdit ? "تم تعديل الرحلة بنجاح" : "تم إضافة الرحلة بنجاح");
     router.push("/trips");
     router.refresh();
   };
@@ -494,7 +502,7 @@ export function TripForm({
             {routeUnmatched && (
               <p className="text-[11px] text-amber-600">
                 لا يوجد خط سير محفوظ لهذا السائق يطابق «من ← إلى»
-                {!initialData && " — استُخدم الترب الافتراضي العام"}. راجع إملاء المدينتين، أو أضف
+                {!isEdit && " — استُخدم الترب الافتراضي العام"}. راجع إملاء المدينتين، أو أضف
                 خط السير من صفحة السائق.
               </p>
             )}
@@ -557,7 +565,7 @@ export function TripForm({
           disabled={isSubmitting}
           className="rounded-lg bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
         >
-          {isSubmitting ? "جارٍ الحفظ..." : initialData ? "حفظ التعديلات" : "إضافة الرحلة"}
+          {isSubmitting ? "جارٍ الحفظ..." : isEdit ? "حفظ التعديلات" : "إضافة الرحلة"}
         </button>
       </div>
     </form>
