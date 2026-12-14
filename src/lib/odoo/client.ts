@@ -36,11 +36,14 @@ export function readOdooConfig(): { config: OdooConfig | null; missing: string[]
   const db = (process.env.ODOO_DB ?? "").trim() || hostDb(url);
   const actionId = Number(process.env.ODOO_ACTION_ID ?? 925);
 
+  // ⚠️ الناقص يُحصر في الثلاثة التي يضبطها المستخدم فعلاً. و`ODOO_DB`
+  //    مشتقّ من الرابط، فذِكره مع غياب الرابط كان يُوهم أن المضبوط خطأ
+  //    بينما المضبوط صحيح ولم يصل إلى هذا النشر أصلاً.
   const missing: string[] = [];
   if (!url) missing.push("ODOO_URL");
   if (!login) missing.push("ODOO_LOGIN");
   if (!password) missing.push("ODOO_PASSWORD");
-  if (!db) missing.push("ODOO_DB");
+  if (!db && url) missing.push("ODOO_DB");
 
   if (missing.length > 0) return { config: null, missing };
 

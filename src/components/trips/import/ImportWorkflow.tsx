@@ -52,6 +52,7 @@ export function ImportWorkflow({
   source = "file",
   odooReady = false,
   odooMissing = [],
+  odooDeployEnv = "",
 }: {
   drivers: DriverOption[];
   companies: Option[];
@@ -66,6 +67,8 @@ export function ImportWorkflow({
   /** أودو: هل ضُبطت بيانات الدخول على الاستضافة؟ */
   odooReady?: boolean;
   odooMissing?: string[];
+  /** بيئة النشر التي تقرأ الآن (production / preview) */
+  odooDeployEnv?: string;
 }) {
   const router = useRouter();
 
@@ -377,6 +380,16 @@ export function ImportWorkflow({
             <p className="mt-1 text-xs">
               كلمة المرور تُكتب في إعدادات الاستضافة وحدها — لا في النظام ولا في أي رسالة.
             </p>
+            {odooDeployEnv && (
+              <p className="mt-2 border-t border-amber-200 pt-2 text-xs">
+                هذه الصفحة تعمل الآن على نشر:{" "}
+                <span dir="ltr" className="font-mono font-bold">
+                  {odooDeployEnv}
+                </span>
+                {odooDeployEnv === "preview" &&
+                  " — والمتغيّرات المضبوطة على Production لا تصل إليه. افتح رابط الإنتاج، أو اضبط المتغيّرات على البيئات الثلاث."}
+              </p>
+            )}
           </div>
         ) : (
           <>

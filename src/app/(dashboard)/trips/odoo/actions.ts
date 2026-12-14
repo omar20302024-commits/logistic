@@ -94,8 +94,22 @@ export async function getOdooPreview(
   };
 }
 
-/** هل ضُبطت إعدادات أودو على الاستضافة؟ — للشاشة، بلا كشف أي قيمة */
-export async function getOdooStatus(): Promise<{ ready: boolean; missing: string[] }> {
+/**
+ * هل ضُبطت إعدادات أودو على الاستضافة؟ — للشاشة، بلا كشف أي قيمة.
+ *
+ * ويُرجع معها **بيئة النشر** التي تقرأ الآن: متغيّرٌ مضبوط على Production
+ * لا يصل نشراً تجريبياً (Preview)، فتبدو الإعدادات «ناقصة» وهي مضبوطة.
+ * وقول البيئة يحسم هذا الالتباس بدل تخمينه.
+ */
+export async function getOdooStatus(): Promise<{
+  ready: boolean;
+  missing: string[];
+  deployEnv: string;
+}> {
   const { config, missing } = readOdooConfig();
-  return { ready: !!config, missing };
+  return {
+    ready: !!config,
+    missing,
+    deployEnv: (process.env.VERCEL_ENV ?? "").trim() || "محلّي",
+  };
 }

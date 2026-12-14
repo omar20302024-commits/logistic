@@ -82,6 +82,7 @@ export default async function TripsOdooSyncPage() {
         source="odoo"
         odooReady={odoo.ready}
         odooMissing={odoo.missing}
+        odooDeployEnv={odoo.deployEnv}
       />
     </div>
   );
