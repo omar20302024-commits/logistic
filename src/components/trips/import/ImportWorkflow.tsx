@@ -90,6 +90,9 @@ export function ImportWorkflow({
   });
   const [odooTo, setOdooTo] = useState(() => new Date().toISOString().slice(0, 10));
   const [odooNote, setOdooNote] = useState("");
+  const [odooMapping, setOdooMapping] = useState<
+    { key: string; field: string; label: string }[]
+  >([]);
 
   /**
    * ربط عملاء الملف بعملاء النظام — تقرير شركة النقل يحمل العميل في كل صف،
@@ -218,6 +221,7 @@ export function ImportWorkflow({
         notes.push(`حقول لم تُعرف في أودو: ${result.missingFields.join("، ")}`);
       }
       setOdooNote(notes.join(" · "));
+      setOdooMapping(result.mapping);
 
       setStep("preview");
     } finally {
@@ -454,8 +458,29 @@ export function ImportWorkflow({
   return (
     <div className="flex flex-col gap-4">
       {odooNote && (
-        <div className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 text-sm text-zinc-700 shadow-sm">
-          <span className="font-medium text-zinc-900">نتيجة الجلب من أودو:</span> {odooNote}
+        <div className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 shadow-sm">
+          <p className="text-sm text-zinc-700">
+            <span className="font-medium text-zinc-900">نتيجة الجلب من أودو:</span> {odooNote}
+          </p>
+          {odooMapping.length > 0 && (
+            <details className="mt-2">
+              <summary className="cursor-pointer text-xs text-zinc-500 hover:text-zinc-800">
+                الحقول التي قُرئت من أودو ({odooMapping.length})
+              </summary>
+              {/* الربط معروضٌ عمداً: خطأٌ صامت في عمود مبلغٍ أسوأ من عمود فارغ */}
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {odooMapping.map((m) => (
+                  <span
+                    key={m.key}
+                    className="rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] text-zinc-600"
+                  >
+                    {m.key} ← <span dir="ltr">{m.field}</span>
+                    {m.label ? ` (${m.label})` : ""}
+                  </span>
+                ))}
+              </div>
+            </details>
+          )}
         </div>
       )}
 

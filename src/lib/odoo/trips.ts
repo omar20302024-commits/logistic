@@ -20,6 +20,23 @@ import type { ParsedTripRow } from "@/lib/import/parseTripsFile";
  *    +03:00 قبل أخذ التاريخ — وبغير ذلك تنزلق رحلات الليل يوماً كاملاً.
  */
 
+/** أسماء الأعمدة بالعربية — تُعرض للمستخدم بدل مفاتيح الكود */
+const ARABIC_KEYS: Record<string, string> = {
+  plannedStart: "التاريخ (المخطط)",
+  actualStart: "التاريخ (الفعلي)",
+  tracking: "رقم التتبع",
+  trip: "رقم الرحلة",
+  driver: "السائق",
+  vehicle: "المركبة",
+  from: "تحميل من",
+  to: "تنزيل في",
+  stops: "عدد الفروع",
+  state: "الحالة",
+  company: "العميل",
+  amount: "السعر",
+  customerRef: "مرجع العميل",
+};
+
 /** الرياض +3 ثابتة بلا توقيت صيفي */
 const TZ_OFFSET_HOURS = 3;
 
@@ -77,17 +94,65 @@ function labelMatches(info: FieldInfo, names: readonly string[]): boolean {
   return names.some((n) => normalizeArabic(n.replace(/\s+/g, " ").trim()) === label);
 }
 
-/** الحقل: بالتسمية أولاً، ثم بالاسم التقني الشائع */
+/** كلماتٌ دالّة ونوعُ الحقل — الملاذ الأخير حين تختلف التسمية كلّها */
+const TYPE_HINTS: Partial<
+  Record<keyof typeof FIELD_LABELS, { types: string[]; words: string[] }>
+> = {
+  amount: {
+    types: ["monetary", "float"],
+    words: ["إيراد", "ايراد", "أجرة", "اجرة", "سعر", "مبلغ", "إجمالي", "اجمالي",
+            "revenue", "amount", "price", "fare", "total", "charge"],
+  },
+  stops: {
+    types: ["integer"],
+    words: ["نقاط", "نقطة", "مواقع", "فروع", "عدد",
+            "points", "stops", "number", "count", "delivery"],
+  },
+};
+
+/**
+ * الحقل بأربع مراحل، من الأدقّ إلى الأوسع:
+ *   1) تطابق التسمية حرفاً بحرف
+ *   2) احتواء: «الإيرادات (SAR)» أو «عدد نقاط التسليم الفعلية»
+ *   3) اسم تقني شائع
+ *   4) نوع الحقل + كلمة دالّة في تسميته
+ *
+ * ⚠️ والمرحلة الأولى وحدها كانت تُسقط عمودي «الفروع» و«السعر» في أول
+ *    تشغيل حقيقي: التسمية في أودو ليست نسخةً حرفيةً مما يظهر في التصدير.
+ *    والتوسّع هنا مضبوط: لا يُلتقط إلا حقلٌ نوعه مناسب وتسميته دالّة.
+ */
 function pickField(
   fields: FieldsGet,
   key: keyof typeof FIELD_LABELS
 ): string | null {
-  for (const [name, info] of Object.entries(fields)) {
+  const entries = Object.entries(fields);
+
+  for (const [name, info] of entries) {
     if (labelMatches(info, FIELD_LABELS[key])) return name;
   }
+
+  for (const [name, info] of entries) {
+    const label = normalizeArabic(String(info.string ?? "").replace(/\s+/g, " ").trim());
+    if (!label) continue;
+    for (const candidate of FIELD_LABELS[key]) {
+      const c = normalizeArabic(candidate.replace(/\s+/g, " ").trim());
+      if (c.length >= 4 && (label.includes(c) || c.includes(label))) return name;
+    }
+  }
+
   for (const candidate of TECHNICAL_FALLBACK[key]) {
     if (fields[candidate]) return candidate;
   }
+
+  const hint = TYPE_HINTS[key];
+  if (hint) {
+    for (const [name, info] of entries) {
+      if (!hint.types.includes(String(info.type ?? ""))) continue;
+      const label = normalizeArabic(String(info.string ?? ""));
+      if (hint.words.some((w) => label.includes(normalizeArabic(w)))) return name;
+    }
+  }
+
   return null;
 }
 
@@ -136,6 +201,12 @@ export type OdooTripsResult = {
   missingFields: string[];
   /** رقم سجلّ أودو لكل صف، بترتيب الصفوف — مفتاح منع التكرار */
   sourceKeys: string[];
+  /**
+   * ما رُبط به كل عمود: «السعر ← revenues (الإيرادات)».
+   * يُعرض للمستخدم ليرى بعينه أن الربط صحيح — فالخطأ الصامت في عمود
+   * مبلغٍ أسوأ من عمودٍ فارغ.
+   */
+  mapping: { key: string; field: string; label: string }[];
 };
 
 /**
@@ -200,7 +271,15 @@ export async function fetchOdooTrips(
 
   const missingFields = Object.entries(col)
     .filter(([, v]) => v === null)
-    .map(([k]) => k);
+    .map(([k]) => ARABIC_KEYS[k] ?? k);
+
+  const mapping = Object.entries(col)
+    .filter((e): e is [string, string] => typeof e[1] === "string")
+    .map(([key, field]) => ({
+      key: ARABIC_KEYS[key] ?? key,
+      field,
+      label: String(fields[field]?.string ?? ""),
+    }));
 
   // 3) الرحلات في الفترة. الحدّان بتوقيت الرياض، فيُزاحان إلى UTC
   const fromUtc = `${from} 00:00:00`;
@@ -219,7 +298,13 @@ export async function fetchOdooTrips(
     model,
     "search_read",
     [domain, ["id", ...selected]],
-    { limit: 5000, order: `${dateField} asc` }
+    {
+      limit: 5000,
+      // 🔑 ترتيب شاشة أودو نفسها: الأحدث إنشاءً أولاً. والمراجعة تتم
+      //    بالعين سطراً بسطر مقابل تلك الشاشة، فاختلاف الترتيب وحده
+      //    يجعلها مستحيلة مهما صحّت الأرقام.
+      order: fields.create_date ? "create_date desc, id desc" : "id desc",
+    }
   );
 
   const rows: ParsedTripRow[] = [];
@@ -272,7 +357,7 @@ export async function fetchOdooTrips(
     sourceKeys.push(`odoo:${config.db}:${rec.id}`);
   });
 
-  return { rows, model, missingFields, sourceKeys };
+  return { rows, model, missingFields, sourceKeys, mapping };
 }
 
 /** «2026-12-14 00:00:00» بتوقيت الرياض → نصّه بتوقيت UTC */

@@ -25,6 +25,7 @@ export type OdooPreviewResult =
       rows: ParsedTripRow[];
       model: string;
       missingFields: string[];
+      mapping: { key: string; field: string; label: string }[];
       newCount: number;
       alreadyCount: number;
       companyNames: string[];
@@ -47,7 +48,7 @@ export async function getOdooPreview(
     return { ok: false, error: "تعذّر الاتصال بأودو — راجع الرابط وبيانات الدخول" };
   }
 
-  const { rows, sourceKeys, model, missingFields } = fetched;
+  const { rows, sourceKeys, model, missingFields, mapping } = fetched;
   if (rows.length === 0) {
     return { ok: false, error: "لا توجد رحلات في هذه الفترة داخل أودو" };
   }
@@ -87,6 +88,7 @@ export async function getOdooPreview(
     rows: marked,
     model,
     missingFields,
+    mapping,
     newCount: fresh.length,
     alreadyCount: marked.length - fresh.length,
     companyNames: [...new Set(fresh.map((r) => r.companyName).filter((c): c is string => !!c))],
