@@ -19,6 +19,8 @@ import {
   type RouteRate,
 } from "@/lib/trip-calc";
 import { NewDriverTypePicker } from "@/components/trips/NewDriverTypePicker";
+import { normalizeArabic } from "@/lib/arabic";
+import { rememberDriverAliases } from "@/app/(dashboard)/drivers/alias-actions";
 
 type Option = { id: string; name: string };
 
@@ -29,6 +31,8 @@ type DriverOption = Option & {
   /** اسم مورّده إن كان خارجياً تحت مورّد — للتمييز في القائمة */
   vendor_name?: string | null;
   route_rates: RouteRate[];
+  /** رقم السائق في أودو (0071) */
+  odoo_partner_id?: number | null;
 };
 
 const MONTH_NAMES_AR = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
@@ -42,6 +46,8 @@ type EditableRow = ParsedTripRow & {
   vendorId: string;
   // الترب الأساسي بعد أن يلمسه المستخدم — فارغ يعني "احسبه من خط السير"
   basePaymentOverride: number | null;
+  /** كيف عُرف السائق: برقم أودو، أو باسمٍ بديل، أو بالاسم نفسه */
+  matchedVia?: "odoo" | "alias" | "name" | "none";
 };
 
 export function ImportWorkflow({
@@ -53,6 +59,7 @@ export function ImportWorkflow({
   odooReady = false,
   odooMissing = [],
   odooDeployEnv = "",
+  driverAliases = {},
 }: {
   drivers: DriverOption[];
   companies: Option[];
@@ -69,6 +76,11 @@ export function ImportWorkflow({
   odooMissing?: string[];
   /** بيئة النشر التي تقرأ الآن (production / preview) */
   odooDeployEnv?: string;
+  /**
+   * أسماء السائقين البديلة (0071): الاسم الموحَّد ← معرّف السائق.
+   * يتعلّمها النظام من اختيارك، فلا تُصحَّح الأسماء كل مرة.
+   */
+  driverAliases?: Record<string, string>;
 }) {
   const router = useRouter();
 
@@ -105,6 +117,34 @@ export function ImportWorkflow({
   const [fileCompanies, setFileCompanies] = useState<string[]>([]);
   const [companyMap, setCompanyMap] = useState<Record<string, string>>({});
 
+  /**
+   * سائق الصف — بثلاث طبقات، من الأوثق إلى الأضعف:
+   *   1) رقم السائق في أودو  (لا يكسره تغيير الاسم)
+   *   2) اسمٌ بديل تعلّمه النظام من اختيارك سابقاً
+   *   3) الاسم نفسه بعد توحيد الهمزات والتاء والمسافات
+   *
+   * ⚠️ ولا مطابقة تقريبية هنا عمداً: «محمد علي» و«محمد علي حسن» سائقان
+   *    مختلفان، والتخمين بينهما يحوّل تربات رجلٍ إلى آخر ولا يظهر الخطأ
+   *    إلا في كشف حساب. فما لم يُطابَق يبقى فارغاً ويُسأل عنه.
+   */
+  const matchDriver = (name: string, odooId?: number | null) => {
+    if (odooId) {
+      const byOdoo = drivers.find((d) => d.odoo_partner_id === odooId);
+      if (byOdoo) return { id: byOdoo.id, via: "odoo" as const };
+    }
+
+    const key = normalizeArabic(name);
+    const aliasId = driverAliases[key];
+    if (aliasId && drivers.some((d) => d.id === aliasId)) {
+      return { id: aliasId, via: "alias" as const };
+    }
+
+    const byName = drivers.find((d) => normalizeArabic(d.name) === key);
+    if (byName) return { id: byName.id, via: "name" as const };
+
+    return { id: "", via: "none" as const };
+  };
+
   const newDriversCount = useMemo(
     () => new Set(rows.filter((r) => r.include && !r.driverId).map((r) => r.driverName)).size,
     [rows]
@@ -130,12 +170,11 @@ export function ImportWorkflow({
       }
 
       const editable: EditableRow[] = result.rows.map((r) => {
-        const existing = drivers.find(
-          (d) => d.name.trim().toLowerCase() === r.driverName.trim().toLowerCase()
-        );
+        const matched = matchDriver(r.driverName, r.driverOdooId);
         return {
           ...r,
-          driverId: existing?.id ?? "",
+          driverId: matched.id,
+          matchedVia: matched.via,
           include: true,
           employmentType: "internal",
           vendorId: "",
@@ -191,12 +230,11 @@ export function ImportWorkflow({
       }
 
       const editable: EditableRow[] = result.rows.map((r) => {
-        const existing = drivers.find(
-          (d) => d.name.trim().toLowerCase() === r.driverName.trim().toLowerCase()
-        );
+        const matched = matchDriver(r.driverName, r.driverOdooId);
         return {
           ...r,
-          driverId: existing?.id ?? "",
+          driverId: matched.id,
+          matchedVia: matched.via,
           include: !r.alreadyImported,
           employmentType: "internal",
           vendorId: "",
@@ -354,12 +392,36 @@ export function ImportWorkflow({
     }));
 
     const result = await confirmImport(companyId, newCompanyName, payload);
-    setSubmitting(false);
 
     if (!result.ok) {
+      setSubmitting(false);
       toast.error(result.error);
       return;
     }
+
+    // 🔑 يتعلّم النظام الأسماء التي ربطتها **أنت**: الصفوف التي لها سائق
+    //    قائم واسمها في المصدر يخالف اسمه عندنا. فلا يُسأل عنها ثانيةً.
+    //    ولا يُسجَّل شيء عن سائق أُنشئ الآن — اسمه عندنا هو اسم المصدر نفسه.
+    const toLearn = included
+      .filter((r) => r.driverId && r.driverName.trim())
+      .filter((r) => {
+        const d = drivers.find((x) => x.id === r.driverId);
+        return d && normalizeArabic(d.name) !== normalizeArabic(r.driverName);
+      })
+      .map((r) => ({
+        name: r.driverName,
+        driverId: r.driverId,
+        odooPartnerId: r.driverOdooId ?? null,
+        source: source === "odoo" ? "odoo" : "file",
+      }));
+
+    if (toLearn.length > 0) {
+      const learned = await rememberDriverAliases(toLearn);
+      // فشل التعلُّم لا يُبطل استيراداً تمّ — يُقال ويُمضى
+      if (learned.error) toast.error(learned.error);
+    }
+
+    setSubmitting(false);
 
     toast.success(
       [
@@ -759,7 +821,11 @@ export function ImportWorkflow({
                       <div className="flex flex-col gap-1">
                         <select
                           value={r.driverId}
-                          onChange={(e) => updateRow(i, { driverId: e.target.value })}
+                          onChange={(e) =>
+                            // التصحيح اليدوي يُلغي وسم «رُبط تلقائياً»، ثم
+                            // يُسجَّل الاختيار الجديد عند الحفظ فينتقل الربط
+                            updateRow(i, { driverId: e.target.value, matchedVia: "none" })
+                          }
                           className="rounded border border-zinc-200 px-1.5 py-1 text-xs"
                         >
                           <option value="">جديد: {r.driverName}</option>
@@ -770,6 +836,17 @@ export function ImportWorkflow({
                             </option>
                           ))}
                         </select>
+
+                        {/* ⚠️ الربط التلقائي يُعلَن ولا يُخفى: ربطٌ خاطئ
+                            يتكرّر صامتاً كل مرة، فإظهاره هو ما يجعله
+                            قابلاً للاكتشاف والتصحيح */}
+                        {r.driverId && (r.matchedVia === "alias" || r.matchedVia === "odoo") && (
+                          <span className="text-[10px] text-amber-700">
+                            {r.matchedVia === "odoo"
+                              ? `رُبط برقم أودو — في المصدر: ${r.driverName}`
+                              : `اسم بديل محفوظ — في المصدر: ${r.driverName}`}
+                          </span>
+                        )}
 
                         {/* النوع والمورّد يُسألان عند الإنشاء وحده */}
                         {!r.driverId && (

@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   LayoutDashboard,
   Users,
+  UserCheck,
   Building2,
   Truck,
   Wallet,
@@ -52,6 +53,7 @@ export const navGroups: NavGroup[] = [
       { label: "إيرادات العملاء", href: "/revenues", icon: Receipt },
       { label: "إقفال الشهر", href: "/month-close", icon: Lock },
       { label: "روابط السائقين", href: "/drivers/links", icon: Link2 },
+      { label: "أسماء السائقين البديلة", href: "/drivers/aliases", icon: UserCheck },
       { label: "عقود الإيجار الشهري", href: "/rentals", icon: Home },
       { label: "وحدات السكن", href: "/rentals/housing", icon: Home },
     ],

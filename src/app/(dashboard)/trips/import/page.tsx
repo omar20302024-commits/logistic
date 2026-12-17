@@ -13,17 +13,21 @@ export default async function TripsImportPage() {
     { data: vendors, error: vendorsError },
     { data: routeRates },
     { data: globalRouteRates },
+    { data: aliasRows },
   ] =
     await Promise.all([
       supabase
         .from("drivers")
-        .select("id, name, default_trip_payment, extra_stop_rate, employment_type, vendor_id")
+        .select("id, name, default_trip_payment, extra_stop_rate, employment_type, vendor_id, odoo_partner_id")
         .order("name"),
       supabase.from("companies").select("id, name").order("name"),
       supabase.from("vendors").select("id, name").eq("status", "active").order("name"),
       supabase.from("v_driver_effective_rates").select("driver_id, from_city, to_city, trab_amount"),
       // خطوط السير العامة (0035) — لسائقي الشركة فقط
       supabase.from("route_rates").select("from_city, to_city, trab_amount"),
+      // أسماء السائقين البديلة (0071) — استعلام مستقل كي لا يُسقط غيابُ
+      // الجدول قبل تشغيل الملف بقيةَ الصفحة
+      supabase.from("driver_name_aliases").select("normalized, driver_id"),
     ]);
 
   const ratesByDriver = new Map<string, { from_city: string; to_city: string; trab_amount: number }[]>();
@@ -50,7 +54,12 @@ export default async function TripsImportPage() {
     employment_type: d.employment_type as "internal" | "external",
     vendor_name: d.vendor_id ? (vendorNameById.get(d.vendor_id as string) ?? null) : null,
     route_rates: ratesByDriver.get(d.id as string) ?? [],
+    odoo_partner_id: (d.odoo_partner_id as number | null) ?? null,
   }));
+
+  const driverAliases = Object.fromEntries(
+    (aliasRows ?? []).map((a) => [a.normalized as string, a.driver_id as string])
+  );
 
   const globalRates = (globalRouteRates ?? []).map((r) => ({
     from_city: r.from_city as string,
@@ -77,6 +86,7 @@ export default async function TripsImportPage() {
         companies={companies ?? []}
         vendors={vendors ?? []}
         globalRouteRates={globalRates}
+        driverAliases={driverAliases}
       />
     </div>
   );

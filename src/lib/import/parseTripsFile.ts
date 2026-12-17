@@ -30,6 +30,8 @@ export type ParsedTripRow = {
   // مزامنة أودو: رقم السجلّ الثابت ومعه هل استُورد من قبل
   sourceKey?: string;
   alreadyImported?: boolean;
+  /** رقم السائق في أودو — رابطٌ لا يكسره تغيير الاسم (0071) */
+  driverOdooId?: number | null;
 };
 
 export type ParseResult =

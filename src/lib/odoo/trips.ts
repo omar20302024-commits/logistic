@@ -205,6 +205,12 @@ function utcToLocalDate(raw: unknown): string | null {
   return d ? d[0] : null;
 }
 
+/** رقم السجلّ في حقلٍ علائقي: [id, "الاسم"] */
+function relationId(raw: unknown): number | null {
+  if (Array.isArray(raw) && typeof raw[0] === "number") return raw[0];
+  return null;
+}
+
 /** حقول أودو العلائقية تأتي [id, "الاسم"] */
 function relationName(raw: unknown): string {
   if (Array.isArray(raw) && raw.length >= 2) return String(raw[1] ?? "").trim();
@@ -380,6 +386,7 @@ export async function fetchOdooTrips(
     // إجمالي أودو هو المرجع إن وُجد، وإلا فمجموع بنوده
     const amount = headline > 0 ? headline : partsTotal;
     const driverName = col.driver ? relationName(rec[col.driver]) : "";
+    const driverOdooId = col.driver ? relationId(rec[col.driver]) : null;
     const companyName = col.company ? relationName(rec[col.company]) : "";
     const statusRaw = col.state ? relationName(rec[col.state]) : "";
     const statusMapped = mapState(statusRaw);
@@ -413,6 +420,7 @@ export async function fetchOdooTrips(
       requester: col.customerRef ? relationName(rec[col.customerRef]) : "",
       companyName,
       plateNo: "",
+      driverOdooId,
       trackingNo: col.tracking ? relationName(rec[col.tracking]) : "",
       needsReview: reasons.length > 0,
       reviewReason: reasons.join("، "),
