@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { FileSpreadsheet, Printer, Wallet, Banknote, AlertTriangle, Users } from "lucide-react";
 import { formatCurrency, formatNumber } from "@/lib/format";
@@ -75,6 +75,21 @@ export function MonthlyDuesView({
   const searchParams = useSearchParams();
   const [exporting, setExporting] = useState(false);
 
+  /**
+   * الفئة: الرواتب لسائقي الشركة وحدهم بطبيعتها — الخارجيّ لا راتب له
+   * بل ترب. فاختيار «الخارجيون» يُخفي قسم الرواتب ويقول السبب، ولا
+   * يعرضه فارغاً فيُظنّ أن الرواتب ضاعت.
+   */
+  const [kind, setKind] = useState<"all" | "internal" | "external">("all");
+
+  /**
+   * التحديد بالاستثناء: الفارغ يعني «الكل»، فالتقرير يعمل بلا إعداد.
+   * ومفتاحان منفصلان — القسمان مستقلّان، واستبعاد سائق من الرواتب لا
+   * يعني استبعاده من التربات.
+   */
+  const [salaryOff, setSalaryOff] = useState<Record<string, boolean>>({});
+  const [trabOff, setTrabOff] = useState<Record<string, boolean>>({});
+
   const monthLabel = `${MONTHS[month - 1]} ${year}`;
 
   const setMonth = (value: string) => {
@@ -85,7 +100,29 @@ export function MonthlyDuesView({
     router.push(`${pathname}?${params.toString()}`);
   };
 
-  const sTotals = salaries.reduce(
+  const showSalaries = kind !== "external";
+  const visibleSalaries = showSalaries
+    ? salaries.filter((r) => !salaryOff[r.driver_id])
+    : [];
+
+  const kindTrabs = trabs.filter((r) =>
+    kind === "all" ? true : r.employment_type === kind
+  );
+  const visibleTrabs = kindTrabs.filter((r) => !trabOff[r.driver_id]);
+
+  const internalTrabs = visibleTrabs.filter((r) => r.employment_type === "internal");
+  const externalTrabs = visibleTrabs.filter((r) => r.employment_type === "external");
+
+  const sumTrabs = (rows: TrabDueRow[]) =>
+    rows.reduce(
+      (a, r) => ({
+        trips: a.trips + Number(r.trips_count || 0),
+        trabs: a.trabs + Number(r.total_trabs || 0),
+      }),
+      { trips: 0, trabs: 0 }
+    );
+
+  const sTotals = visibleSalaries.reduce(
     (a, r) => ({
       earned: a.earned + Number(r.earned_salary || 0),
       additions: a.additions + Number(r.additions || 0),
@@ -100,23 +137,21 @@ export function MonthlyDuesView({
     { earned: 0, additions: 0, deductions: 0, advances: 0, paid: 0, remaining: 0, arrears: 0, other: 0, total: 0 }
   );
 
-  const tTotals = trabs.reduce(
-    (a, r) => ({
-      trips: a.trips + Number(r.trips_count || 0),
-      trabs: a.trabs + Number(r.total_trabs || 0),
-    }),
-    { trips: 0, trabs: 0 }
-  );
+  const tTotals = sumTrabs(visibleTrabs);
+  const internalTotals = sumTrabs(internalTrabs);
+  const externalTotals = sumTrabs(externalTrabs);
+  // المجموعتان تظهران معاً فقط حين يُعرض الاثنان — وإلا فجدولٌ واحد
+  const splitByKind = kind === "all" && internalTrabs.length > 0 && externalTrabs.length > 0;
 
   // ما حُذف من الأعمدة ولم يُحذف من الحساب — يُنبَّه إليه ولا يُحسب
-  const flagged = trabs.filter(
+  const flagged = visibleTrabs.filter(
     (r) =>
       Number(r.trab_advances || 0) > 0 ||
       Number(r.trab_deductions || 0) > 0 ||
       Number(r.carried_balance || 0) > 0
   );
 
-  const withArrears = salaries.filter((r) => Number(r.arrears || 0) > 0).length;
+  const withArrears = visibleSalaries.filter((r) => Number(r.arrears || 0) > 0).length;
 
   const handleExport = async () => {
     setExporting(true);
@@ -129,7 +164,7 @@ export function MonthlyDuesView({
             fileName: "",
             sheetName: "الرواتب",
             title: `${orgName} — مستحقات الرواتب`,
-            subtitle: `${monthLabel} · ${formatNumber(salaries.length)} سائق`,
+            subtitle: `${monthLabel} · ${formatNumber(visibleSalaries.length)} سائق`,
             columns: [
               { header: "السائق", key: "driver_name", width: 22 },
               { header: "الراتب", key: "basic_salary", width: 13, money: true },
@@ -145,7 +180,7 @@ export function MonthlyDuesView({
               { header: "بيان المبالغ الأخرى", key: "work_expenses_note", width: 40 },
               { header: "الإجمالي المستحق", key: "total_due", width: 16, money: true },
             ],
-            rows: salaries.map((r) => ({
+            rows: visibleSalaries.map((r) => ({
               driver_name: r.driver_name,
               basic_salary: Number(r.basic_salary || 0),
               worked_days: Number(r.worked_days || 0),
@@ -178,7 +213,7 @@ export function MonthlyDuesView({
             fileName: "",
             sheetName: "التربات",
             title: `${orgName} — تربات ${monthLabel}`,
-            subtitle: `رحلات ${monthLabel} · ${formatNumber(trabs.length)} سائق`,
+            subtitle: `رحلات ${monthLabel} · ${formatNumber(visibleTrabs.length)} سائق`,
             columns: [
               { header: "السائق", key: "driver_name", width: 22 },
               { header: "الفئة", key: "kind", width: 14 },
@@ -186,7 +221,7 @@ export function MonthlyDuesView({
               { header: "الرحلات", key: "trips_count", width: 10, ltr: true },
               { header: "إجمالي التربات", key: "total_trabs", width: 16, money: true },
             ],
-            rows: trabs.map((r) => ({
+            rows: visibleTrabs.map((r) => ({
               driver_name: r.driver_name,
               kind: r.employment_type === "external" ? "خارجي" : "داخلي",
               vendor_name: r.vendor_name ?? "—",
@@ -208,6 +243,9 @@ export function MonthlyDuesView({
   };
 
   const empty = salaries.length === 0 && trabs.length === 0;
+  const offCount =
+    salaries.filter((r) => salaryOff[r.driver_id]).length +
+    kindTrabs.filter((r) => trabOff[r.driver_id]).length;
 
   return (
     <div className="flex flex-col gap-5">
@@ -222,6 +260,32 @@ export function MonthlyDuesView({
             className="rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
           />
         </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label className="text-xs font-medium text-zinc-500">الفئة</label>
+          <select
+            value={kind}
+            onChange={(e) => setKind(e.target.value as typeof kind)}
+            className="rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
+          >
+            <option value="all">الكل (داخلي وخارجي)</option>
+            <option value="internal">سائقو الشركة (داخلي)</option>
+            <option value="external">الخارجيون والموردون</option>
+          </select>
+        </div>
+
+        {offCount > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              setSalaryOff({});
+              setTrabOff({});
+            }}
+            className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 hover:bg-amber-100"
+          >
+            إظهار الكل ({formatNumber(offCount)} مستبعَد)
+          </button>
+        )}
 
         <div className="mr-auto flex items-center gap-2">
           <button
@@ -255,6 +319,13 @@ export function MonthlyDuesView({
       ) : (
         <>
           {/* ===== الرواتب ===== */}
+          {!showSalaries && (
+            <div className="rounded-2xl border border-zinc-200 bg-white px-5 py-4 text-sm text-zinc-600 shadow-sm">
+              قسم الرواتب مخفيّ: السائق الخارجي لا راتب له بل ترب. اختر «الكل» أو
+              «سائقو الشركة» لعرضه.
+            </div>
+          )}
+          {showSalaries && (
           <section className="print-statement print-landscape overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm print:overflow-visible print:rounded-none print:border-0 print:shadow-none">
             <div className="bg-zinc-900 px-6 py-5 text-white">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -272,7 +343,7 @@ export function MonthlyDuesView({
             </div>
 
             <div className="print-keep grid grid-cols-2 gap-px border-b border-zinc-200 bg-zinc-200 sm:grid-cols-4 print:grid-cols-4">
-              <Stat icon={Users} label="السائقون" value={formatNumber(salaries.length)} />
+              <Stat icon={Users} label="السائقون" value={formatNumber(visibleSalaries.length)} />
               <Stat
                 icon={Wallet}
                 label="متبقي هذا الشهر"
@@ -294,6 +365,20 @@ export function MonthlyDuesView({
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-zinc-100 text-right text-xs text-zinc-500">
+                    <th className="px-2 py-3 font-medium print:hidden">
+                      <input
+                        type="checkbox"
+                        checked={visibleSalaries.length === salaries.length}
+                        onChange={(e) =>
+                          setSalaryOff(
+                            e.target.checked
+                              ? {}
+                              : Object.fromEntries(salaries.map((d) => [d.driver_id, true]))
+                          )
+                        }
+                        className="size-4 rounded border-zinc-300 align-middle accent-zinc-900"
+                      />
+                    </th>
                     <th className="px-3 py-3 font-medium">السائق</th>
                     <th className="px-3 py-3 font-medium">الراتب</th>
                     <th className="px-3 py-3 font-medium">أيام</th>
@@ -309,8 +394,25 @@ export function MonthlyDuesView({
                   </tr>
                 </thead>
                 <tbody>
-                  {salaries.map((r) => (
-                    <tr key={r.driver_id} className="border-b border-zinc-50 align-top">
+                  {salaries.map((r) => {
+                    const off = !!salaryOff[r.driver_id];
+                    return (
+                    <tr
+                      key={r.driver_id}
+                      className={`border-b border-zinc-50 align-top ${
+                        off ? "opacity-40 print:hidden" : ""
+                      }`}
+                    >
+                      <td className="px-2 py-2.5 print:hidden">
+                        <input
+                          type="checkbox"
+                          checked={!off}
+                          onChange={(e) =>
+                            setSalaryOff((p) => ({ ...p, [r.driver_id]: !e.target.checked }))
+                          }
+                          className="size-4 rounded border-zinc-300 align-middle accent-zinc-900"
+                        />
+                      </td>
                       <td className="px-3 py-2.5 font-medium whitespace-nowrap text-zinc-900">
                         {r.driver_name}
                         {!r.has_salary_row && (
@@ -365,12 +467,14 @@ export function MonthlyDuesView({
                         {formatCurrency(r.total_due, currencySymbol)}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
                 <tfoot>
                   <tr className="bg-zinc-50 font-bold text-zinc-900">
+                    <td className="px-2 py-3 print:hidden" />
                     <td className="px-3 py-3" colSpan={3}>
-                      الإجمالي ({formatNumber(salaries.length)} سائق)
+                      الإجمالي ({formatNumber(visibleSalaries.length)} سائق)
                     </td>
                     <Money v={sTotals.earned} c={currencySymbol} />
                     <Money v={sTotals.additions} c={currencySymbol} />
@@ -391,6 +495,7 @@ export function MonthlyDuesView({
               استلمه — وبيان بنوده مكتوب تحت المبلغ. و«متأخرات» ما بقي من شهورٍ سابقة.
             </p>
           </section>
+          )}
 
           {/* ===== التربات ===== */}
           <section className="print-statement overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm print:overflow-visible print:rounded-none print:border-0 print:shadow-none">
@@ -417,7 +522,7 @@ export function MonthlyDuesView({
               </div>
             )}
 
-            {trabs.length === 0 ? (
+            {kindTrabs.length === 0 ? (
               <p className="px-6 py-8 text-center text-sm text-zinc-400">
                 لا رحلات في {monthLabel}
               </p>
@@ -426,6 +531,22 @@ export function MonthlyDuesView({
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-zinc-100 text-right text-xs text-zinc-500">
+                      <th className="px-2 py-3 font-medium print:hidden">
+                        <input
+                          type="checkbox"
+                          checked={visibleTrabs.length === kindTrabs.length}
+                          onChange={(e) =>
+                            setTrabOff(
+                              e.target.checked
+                                ? {}
+                                : Object.fromEntries(
+                                    kindTrabs.map((d) => [d.driver_id, true])
+                                  )
+                            )
+                          }
+                          className="size-4 rounded border-zinc-300 align-middle accent-zinc-900"
+                        />
+                      </th>
                       <th className="px-3 py-3 font-medium">السائق</th>
                       <th className="px-3 py-3 font-medium">الفئة</th>
                       <th className="px-3 py-3 font-medium">المورّد</th>
@@ -434,8 +555,48 @@ export function MonthlyDuesView({
                     </tr>
                   </thead>
                   <tbody>
-                    {trabs.map((r) => (
-                      <tr key={r.driver_id} className="border-b border-zinc-50">
+                    {(splitByKind
+                      ? [...internalTrabs, ...externalTrabs]
+                      : kindTrabs
+                    ).map((r, idx, arr) => {
+                      const off = !!trabOff[r.driver_id];
+                      // فاصلٌ بين المجموعتين بمجموعٍ جزئي: الفرق بين
+                      // الداخلي والخارجي يُرى في الأرقام لا في عمودٍ وحده
+                      const boundary =
+                        splitByKind &&
+                        idx > 0 &&
+                        arr[idx - 1].employment_type !== r.employment_type;
+                      return (
+                      <Fragment key={r.driver_id}>
+                      {boundary && (
+                        <tr className="bg-zinc-100 text-xs font-bold text-zinc-700">
+                          <td className="px-2 py-2 print:hidden" />
+                          <td className="px-3 py-2" colSpan={3}>
+                            مجموع سائقي الشركة
+                          </td>
+                          <td className="px-3 py-2" dir="ltr">
+                            {formatNumber(internalTotals.trips)}
+                          </td>
+                          <td className="px-3 py-2 whitespace-nowrap" dir="ltr">
+                            {formatCurrency(internalTotals.trabs, currencySymbol)}
+                          </td>
+                        </tr>
+                      )}
+                      <tr
+                        className={`border-b border-zinc-50 ${
+                          off ? "opacity-40 print:hidden" : ""
+                        }`}
+                      >
+                        <td className="px-2 py-2.5 print:hidden">
+                          <input
+                            type="checkbox"
+                            checked={!off}
+                            onChange={(e) =>
+                              setTrabOff((p) => ({ ...p, [r.driver_id]: !e.target.checked }))
+                            }
+                            className="size-4 rounded border-zinc-300 align-middle accent-zinc-900"
+                          />
+                        </td>
                         <td className="px-3 py-2.5 font-medium whitespace-nowrap text-zinc-900">
                           {r.driver_name}
                         </td>
@@ -450,12 +611,29 @@ export function MonthlyDuesView({
                           {formatCurrency(r.total_trabs, currencySymbol)}
                         </td>
                       </tr>
-                    ))}
+                      </Fragment>
+                      );
+                    })}
                   </tbody>
                   <tfoot>
+                    {splitByKind && (
+                      <tr className="bg-zinc-100 text-xs font-bold text-zinc-700">
+                        <td className="px-2 py-2 print:hidden" />
+                        <td className="px-3 py-2" colSpan={3}>
+                          مجموع الخارجيين والموردين
+                        </td>
+                        <td className="px-3 py-2" dir="ltr">
+                          {formatNumber(externalTotals.trips)}
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap" dir="ltr">
+                          {formatCurrency(externalTotals.trabs, currencySymbol)}
+                        </td>
+                      </tr>
+                    )}
                     <tr className="bg-zinc-50 font-bold text-zinc-900">
+                      <td className="px-2 py-3 print:hidden" />
                       <td className="px-3 py-3" colSpan={3}>
-                        الإجمالي ({formatNumber(trabs.length)} سائق)
+                        الإجمالي ({formatNumber(visibleTrabs.length)} سائق)
                       </td>
                       <td className="px-3 py-3" dir="ltr">
                         {formatNumber(tTotals.trips)}
