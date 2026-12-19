@@ -26,6 +26,8 @@ export type SalaryDueRow = {
   remaining_amount: number;
   arrears: number;
   arrears_months: number;
+  /** بيان المتأخرات بالشهور: «2026-11: 800 · 2026-10: 500» */
+  arrears_note: string | null;
   other_dues: number;
   work_expenses: number;
   work_expenses_note: string | null;
@@ -60,6 +62,7 @@ export function MonthlyDuesView({
   trabs,
   year,
   month,
+  arrearsFrom,
   orgName,
   currencySymbol,
 }: {
@@ -67,6 +70,8 @@ export function MonthlyDuesView({
   trabs: TrabDueRow[];
   year: number;
   month: number;
+  /** بداية احتساب المتأخرات YYYY-MM — الفارغ: كل الشهور */
+  arrearsFrom: string;
   orgName: string;
   currencySymbol: string;
 }) {
@@ -91,6 +96,13 @@ export function MonthlyDuesView({
   const [trabOff, setTrabOff] = useState<Record<string, boolean>>({});
 
   const monthLabel = `${MONTHS[month - 1]} ${year}`;
+
+  const setParam = (key: string, value: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (value) params.set(key, value);
+    else params.delete(key);
+    router.push(`${pathname}?${params.toString()}`);
+  };
 
   const setMonth = (value: string) => {
     const [y, m] = value.split("-").map(Number);
@@ -176,6 +188,7 @@ export function MonthlyDuesView({
               { header: "المدفوع", key: "paid_amount", width: 13, money: true },
               { header: "متبقي الشهر", key: "remaining_amount", width: 14, money: true },
               { header: "متأخرات سابقة", key: "arrears", width: 14, money: true },
+              { header: "بيان المتأخرات", key: "arrears_note", width: 34 },
               { header: "مبالغ أخرى", key: "other_dues", width: 13, money: true },
               { header: "بيان المبالغ الأخرى", key: "work_expenses_note", width: 40 },
               { header: "الإجمالي المستحق", key: "total_due", width: 16, money: true },
@@ -191,6 +204,7 @@ export function MonthlyDuesView({
               paid_amount: Number(r.paid_amount || 0),
               remaining_amount: Number(r.remaining_amount || 0),
               arrears: Number(r.arrears || 0),
+              arrears_note: r.arrears_note ?? "",
               other_dues: Number(r.other_dues || 0),
               work_expenses_note: r.work_expenses_note ?? "",
               total_due: Number(r.total_due || 0),
@@ -259,6 +273,32 @@ export function MonthlyDuesView({
             onChange={(e) => setMonth(e.target.value)}
             className="rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
           />
+        </div>
+
+        {/* بداية احتساب المتأخرات: الشهور التي سبقت دخول النظام لم يُسجَّل
+            دفعها فيه، فتظهر متأخرةً وهي مدفوعة. هنا تُستبعد بطلبك. */}
+        <div className="flex flex-col gap-1.5">
+          <label className="text-xs font-medium text-zinc-500">المتأخرات من</label>
+          <div className="flex items-center gap-1.5">
+            <input
+              type="month"
+              dir="ltr"
+              value={arrearsFrom}
+              max={`${year}-${String(month).padStart(2, "0")}`}
+              onChange={(e) => setParam("arrearsFrom", e.target.value)}
+              className="rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
+            />
+            {arrearsFrom && (
+              <button
+                type="button"
+                onClick={() => setParam("arrearsFrom", "")}
+                title="كل الشهور"
+                className="rounded-lg border border-zinc-300 px-2 py-2 text-xs text-zinc-600 hover:bg-zinc-50"
+              >
+                الكل
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-col gap-1.5">
@@ -433,9 +473,17 @@ export function MonthlyDuesView({
                       <Money v={r.remaining_amount} c={currencySymbol} />
                       <td className="px-3 py-2.5 whitespace-nowrap" dir="ltr">
                         {Number(r.arrears) > 0 ? (
-                          <span className="font-semibold text-red-600">
-                            {formatCurrency(r.arrears, currencySymbol)}
-                          </span>
+                          <div className="flex flex-col gap-0.5">
+                            <span className="font-semibold text-red-600">
+                              {formatCurrency(r.arrears, currencySymbol)}
+                            </span>
+                            {/* الشهور بأسمائها: رقمٌ بلا بيان لا يُراجَع */}
+                            {r.arrears_note && (
+                              <span className="text-[10px] text-zinc-500">
+                                {r.arrears_note}
+                              </span>
+                            )}
+                          </div>
                         ) : (
                           <span className="text-zinc-300">—</span>
                         )}
@@ -492,7 +540,13 @@ export function MonthlyDuesView({
 
             <p className="px-6 py-4 text-[11px] text-zinc-500">
               «مبالغ أخرى» رصيد العهدة غير المصفّى: ما دفعه السائق على العمل ناقص ما
-              استلمه — وبيان بنوده مكتوب تحت المبلغ. و«متأخرات» ما بقي من شهورٍ سابقة.
+              استلمه — وبيان بنوده مكتوب تحت المبلغ.
+            </p>
+            <p className="px-6 pb-4 text-[11px] text-zinc-500 print:hidden">
+              <strong className="text-zinc-700">«متأخرات»</strong> = ما بقي من شهورٍ
+              سابقة، وتحتها الشهور بأسمائها. والنظام لا يعرف إلا ما سُجّل فيه: شهرٌ
+              صُرف نقداً ولم يُسجَّل دفعه في شاشة الرواتب يظهر متأخراً وهو مدفوع —
+              سجّل المدفوع هناك، أو اضبط «المتأخرات من» لتستبعد ما قبل دخول النظام.
             </p>
           </section>
           )}
