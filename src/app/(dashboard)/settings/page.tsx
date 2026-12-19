@@ -1,10 +1,14 @@
 import { Database, Download } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { SettingsForm } from "@/components/settings/SettingsForm";
+import { ChangePasswordForm } from "@/components/settings/ChangePasswordForm";
 
 export default async function SettingsPage() {
   const supabase = await createClient();
   const { data: settings } = await supabase.from("settings").select("*").single();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
   return (
     <div className="flex flex-col gap-6">
@@ -25,6 +29,10 @@ export default async function SettingsPage() {
             count_cancelled_trips_in_profit: settings?.count_cancelled_trips_in_profit ?? false,
           }}
         />
+      </div>
+
+      <div className="max-w-2xl">
+        <ChangePasswordForm email={user?.email ?? ""} />
       </div>
 
       <div className="max-w-2xl rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">

@@ -29,3 +29,44 @@ export async function updateSettings(input: unknown): Promise<ActionResult> {
   revalidatePath("/", "layout");
   return { error: null };
 }
+
+/**
+ * تغيير كلمة مرور الحساب الحالي.
+ *
+ * 🔒 بجلسة المستخدم نفسه لا بمفتاح خدمة: الدالة تعمل على **الحساب
+ *    الداخل الآن** وحده، فلا يلزم مفتاحٌ إداري ولا يوجد في النظام أصلاً.
+ *
+ * 🔒 ولا تُسجَّل كلمة المرور في أي مكان: لا تُكتب في قاعدة البيانات ولا
+ *    في سجلّ ولا تُعاد في رسالة. تُمرَّر إلى Supabase وتنتهي.
+ */
+export async function changePassword(
+  newPassword: string,
+  confirmPassword: string
+): Promise<ActionResult> {
+  const pw = String(newPassword ?? "");
+
+  if (pw.length < 8) {
+    return { error: "كلمة المرور لا تقل عن 8 أحرف" };
+  }
+  if (pw !== String(confirmPassword ?? "")) {
+    return { error: "كلمتا المرور غير متطابقتين" };
+  }
+
+  const supabase = await createClient();
+
+  // لا يُغيَّر شيء لمن لا جلسة له — وبدون هذا الفحص تأتي رسالة Supabase
+  // غامضة بدل سببٍ مفهوم
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "انتهت الجلسة — سجّل الدخول ثم أعد المحاولة" };
+
+  const { error } = await supabase.auth.updateUser({ password: pw });
+
+  if (error) {
+    // رسالة Supabase قد تذكر سياسة كلمات المرور، وهي مفيدة للمستخدم
+    return { error: error.message || "تعذّر تغيير كلمة المرور" };
+  }
+
+  return { error: null };
+}
