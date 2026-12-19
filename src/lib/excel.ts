@@ -40,11 +40,31 @@ const STRIPE = "FFF8F8F8";
 const BORDER = "FFE4E4E7";
 
 export async function exportToExcel(options: ExcelExportOptions) {
-  const { fileName, sheetName, title, subtitle, columns, rows, totals, footer } = options;
+  return exportSheetsToExcel({
+    fileName: options.fileName,
+    sheets: [options],
+  });
+}
 
+/**
+ * ملفٌ واحد بعدّة أوراق — لكشفٍ بابُه بابان لا يُجمعان في رقم.
+ * ورقتان في ملفٍ واحد أصدق من ملفين: الرقمان يُقرآن معاً ولا يُجمعان.
+ */
+export async function exportSheetsToExcel(options: {
+  fileName: string;
+  sheets: ExcelExportOptions[];
+}) {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = title;
+  workbook.creator = options.sheets[0]?.title ?? "";
   workbook.created = new Date();
+
+  for (const s of options.sheets) buildSheet(workbook, s);
+
+  await download(workbook, options.fileName);
+}
+
+function buildSheet(workbook: ExcelJS.Workbook, options: ExcelExportOptions) {
+  const { sheetName, title, subtitle, columns, rows, totals, footer } = options;
 
   const sheet = workbook.addWorksheet(sheetName, {
     views: [{ rightToLeft: true, state: "frozen", ySplit: subtitle ? 4 : 3 }],
@@ -149,6 +169,9 @@ export async function exportToExcel(options: ExcelExportOptions) {
     fCell.alignment = { horizontal: "center" };
   }
 
+}
+
+async function download(workbook: ExcelJS.Workbook, fileName: string) {
   const buffer = await workbook.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
