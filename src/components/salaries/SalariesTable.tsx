@@ -3,12 +3,16 @@
 import { useState, useCallback } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, Wallet, Sparkles } from "lucide-react";
+import { Plus, Pencil, Trash2, Wallet, Sparkles, BadgeCheck } from "lucide-react";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Pagination } from "@/components/ui/Pagination";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { SalaryFormModal, type SalaryRecord } from "./SalaryFormModal";
-import { deleteSalary, generateMonthSalaries } from "@/app/(dashboard)/salaries/actions";
+import {
+  deleteSalary,
+  generateMonthSalaries,
+  paySalariesBulk,
+} from "@/app/(dashboard)/salaries/actions";
 import { formatCurrency } from "@/lib/format";
 import { monthLabels } from "@/lib/validation/salary";
 
@@ -54,6 +58,47 @@ export function SalariesTable({
   const [deletingSalary, setDeletingSalary] = useState<SalaryRow | null>(null);
   const [confirmGenerate, setConfirmGenerate] = useState(false);
   const [generating, setGenerating] = useState(false);
+
+  /**
+   * تحديد الرواتب للدفع. القابل للدفع وحده يُحدَّد — فالمدفوع بالكامل
+   * ليس له متبقٍّ، وتحديده يوهم بأن ضغطة الزرّ ستفعل به شيئاً.
+   */
+  const [selected, setSelected] = useState<Record<string, boolean>>({});
+  const [paidOn, setPaidOn] = useState(() => new Date().toISOString().slice(0, 10));
+  const [paying, setPaying] = useState(false);
+  const [confirmPay, setConfirmPay] = useState(false);
+
+  const payableIds = salaries
+    .filter((s) => Number(s.remaining_amount) > 0.005)
+    .map((s) => s.id);
+  const selectedIds = payableIds.filter((id) => selected[id]);
+  const selectedTotal = salaries
+    .filter((s) => selected[s.id])
+    .reduce((a, s) => a + Math.max(Number(s.remaining_amount) || 0, 0), 0);
+
+  const handlePay = async () => {
+    setConfirmPay(false);
+    setPaying(true);
+    const result = await paySalariesBulk(selectedIds, paidOn);
+    setPaying(false);
+
+    if (result.error) {
+      toast.error(result.error);
+      return;
+    }
+
+    toast.success(
+      [
+        `سُجّل دفع ${result.paid ?? 0} راتباً`,
+        result.total ? formatCurrency(result.total, currencySymbol) : "",
+        result.skipped ? `${result.skipped} مدفوع سابقاً لم يُمَس` : "",
+      ]
+        .filter(Boolean)
+        .join(" — ")
+    );
+    setSelected({});
+    router.refresh();
+  };
 
   // الشهر المستهدَف: اللي في الفلتر، وإلا الشهر الحالي
   const now = new Date();
@@ -149,6 +194,36 @@ export function SalariesTable({
             ))}
           </select>
         </div>
+        {/* تسجيل الدفع للمحدَّد — تسجيلٌ لما صُرف لا صرفٌ جديد */}
+        {selectedIds.length > 0 && (
+          <div className="flex flex-wrap items-end gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2">
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-medium text-emerald-900">تاريخ الصرف</label>
+              <input
+                type="date"
+                dir="ltr"
+                value={paidOn}
+                onChange={(e) => setPaidOn(e.target.value)}
+                className="rounded-lg border border-emerald-300 bg-white px-2 py-1.5 text-sm outline-none focus:border-emerald-600"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setConfirmPay(true)}
+              disabled={paying}
+              className="flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+            >
+              <BadgeCheck size={16} />
+              {paying
+                ? "جارٍ التسجيل..."
+                : `تسجيل دفع ${selectedIds.length} راتب — ${formatCurrency(
+                    selectedTotal,
+                    currencySymbol
+                  )}`}
+            </button>
+          </div>
+        )}
+
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -181,6 +256,21 @@ export function SalariesTable({
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-zinc-100 text-right text-xs text-zinc-500">
+                <th className="px-3 py-3 font-medium">
+                  <input
+                    type="checkbox"
+                    checked={payableIds.length > 0 && selectedIds.length === payableIds.length}
+                    onChange={(e) =>
+                      setSelected(
+                        e.target.checked
+                          ? Object.fromEntries(payableIds.map((id) => [id, true]))
+                          : {}
+                      )
+                    }
+                    title="تحديد كل ما له متبقٍّ"
+                    className="size-4 rounded border-zinc-300 align-middle accent-zinc-900"
+                  />
+                </th>
                 <th className="px-4 py-3 font-medium">السائق</th>
                 <th className="px-4 py-3 font-medium">الشهر/السنة</th>
                 <th className="px-4 py-3 font-medium">الراتب الأساسي</th>
@@ -198,6 +288,21 @@ export function SalariesTable({
             <tbody>
               {salaries.map((s) => (
                 <tr key={s.id} className="border-b border-zinc-50 hover:bg-zinc-50/60">
+                  <td className="px-3 py-3">
+                    {/* المدفوع بالكامل بلا خانة: لا شيء يُدفع له */}
+                    {Number(s.remaining_amount) > 0.005 ? (
+                      <input
+                        type="checkbox"
+                        checked={!!selected[s.id]}
+                        onChange={(e) =>
+                          setSelected((prev) => ({ ...prev, [s.id]: e.target.checked }))
+                        }
+                        className="size-4 rounded border-zinc-300 align-middle accent-zinc-900"
+                      />
+                    ) : (
+                      <BadgeCheck size={15} className="text-emerald-600" />
+                    )}
+                  </td>
                   <td className="px-4 py-3 font-medium text-zinc-900">{s.driver_name}</td>
                   <td className="px-4 py-3 whitespace-nowrap text-zinc-600">
                     {monthLabels[s.month - 1]} {s.year}
@@ -310,6 +415,18 @@ export function SalariesTable({
             : " (لم تحدّد شهراً في الفلتر، فسيُستخدم الشهر الحالي.)"
         }`}
         confirmLabel="توليد الرواتب"
+      />
+
+      <ConfirmDialog
+        open={confirmPay}
+        onClose={() => setConfirmPay(false)}
+        onConfirm={handlePay}
+        title="تسجيل دفع الرواتب"
+        description={`سيُسجَّل دفع ${selectedIds.length} راتباً بإجمالي ${formatCurrency(
+          selectedTotal,
+          currencySymbol
+        )} بتاريخ ${paidOn}. هذا **تسجيل** لما صُرف فعلاً — النظام لا يحوّل مالاً. والمدفوع بالكامل لا يُمَس، فلا يتغيّر تاريخ دفعٍ سُجّل من قبل.`}
+        confirmLabel="تسجيل الدفع"
       />
 
       <ConfirmDialog

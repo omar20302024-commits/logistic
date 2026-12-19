@@ -102,3 +102,47 @@ export async function generateMonthSalaries(
   revalidatePath("/dashboard");
   return { error: null, created: (data as number) ?? 0 };
 }
+
+/**
+ * تسجيل دفع الرواتب لمجموعة دفعةً واحدة (0074).
+ *
+ * 🔑 المنطق في قاعدة البيانات: `fn_pay_salaries` تُسنِد المدفوع إلى
+ *    الصافي ولا تجمع عليه، فإعادة الضغط لا تضاعف شيئاً. والمدفوع
+ *    بالكامل لا يُمَس فلا يُستبدل تاريخ دفعٍ سُجّل من قبل.
+ *
+ * ⚠️ وهذا **تسجيلٌ لما صُرف** لا صرفٌ جديد: النظام لا يحرّك مالاً.
+ */
+export async function paySalariesBulk(
+  salaryIds: string[],
+  paidOn: string
+): Promise<ActionResult & { paid?: number; total?: number; skipped?: number }> {
+  const ids = salaryIds.filter(Boolean);
+  if (ids.length === 0) return { error: "لم تحدّد أي راتب" };
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .rpc("fn_pay_salaries", {
+      p_salary_ids: ids,
+      p_paid_on: paidOn || new Date().toISOString().slice(0, 10),
+    })
+    .single();
+
+  if (error) {
+    if (error.code === "PGRST202") {
+      return { error: "شغّل ملف SQL رقم 0074 (تسجيل دفع الرواتب) ثم أعد المحاولة" };
+    }
+    return { error: error.message || "تعذّر تسجيل الدفع" };
+  }
+
+  const row = data as { paid_count: number; paid_total: number; skipped_count: number };
+
+  revalidatePath("/salaries");
+  revalidatePath("/reports/monthly-dues");
+  revalidatePath("/statement");
+  return {
+    error: null,
+    paid: Number(row?.paid_count ?? 0),
+    total: Number(row?.paid_total ?? 0),
+    skipped: Number(row?.skipped_count ?? 0),
+  };
+}
