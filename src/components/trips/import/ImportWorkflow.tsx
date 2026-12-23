@@ -21,8 +21,9 @@ import {
 import { NewDriverTypePicker } from "@/components/trips/NewDriverTypePicker";
 import { normalizeArabic } from "@/lib/arabic";
 import { rememberDriverAliases } from "@/app/(dashboard)/drivers/alias-actions";
+import { rememberCompanyAliases } from "@/app/(dashboard)/companies/alias-actions";
 
-type Option = { id: string; name: string };
+type Option = { id: string; name: string; odoo_partner_id?: number | null };
 
 type DriverOption = Option & {
   default_trip_payment: number;
@@ -60,6 +61,7 @@ export function ImportWorkflow({
   odooMissing = [],
   odooDeployEnv = "",
   driverAliases = {},
+  companyAliases = {},
 }: {
   drivers: DriverOption[];
   companies: Option[];
@@ -81,6 +83,7 @@ export function ImportWorkflow({
    * يتعلّمها النظام من اختيارك، فلا تُصحَّح الأسماء كل مرة.
    */
   driverAliases?: Record<string, string>;
+  companyAliases?: Record<string, string>;
 }) {
   const router = useRouter();
 
@@ -116,6 +119,34 @@ export function ImportWorkflow({
    */
   const [fileCompanies, setFileCompanies] = useState<string[]>([]);
   const [companyMap, setCompanyMap] = useState<Record<string, string>>({});
+
+  /** اسم العميل في المصدر ← رقمه في أودو، يُبنى من الصفوف عند الجلب */
+  const [companyOdooIds, setCompanyOdooIds] = useState<Record<string, number>>({});
+
+  /**
+   * عميل الصف — بثلاث طبقات، من الأوثق إلى الأضعف:
+   *   1) رقم العميل في أودو  (لا يكسره تغيير الاسم)
+   *   2) اسمٌ بديل تعلّمه النظام من اختيارك سابقاً
+   *   3) الاسم نفسه بعد توحيد الهمزات والتاء والمسافات
+   *
+   * ⚠️ ولا مطابقة تقريبية هنا عمداً — وهي هنا أخطر منها عند السائقين:
+   *    «مطاعم فهد» و«مطاعم فهد بندر» قد يكونان عميلَين، والتخمين بينهما
+   *    يُرسل فاتورةً إلى غير صاحبها ولا يظهر الخطأ إلا في تقرير الشركات.
+   *    فما لم يُطابَق يبقى فارغاً ويُسأل عنه.
+   */
+  const matchCompany = (name: string, odooId?: number | null) => {
+    if (odooId) {
+      const byOdoo = companies.find((c) => c.odoo_partner_id === odooId);
+      if (byOdoo) return byOdoo.id;
+    }
+
+    const key = normalizeArabic(name);
+    const aliasId = companyAliases[key];
+    if (aliasId && companies.some((c) => c.id === aliasId)) return aliasId;
+
+    const byName = companies.find((c) => normalizeArabic(c.name) === key);
+    return byName?.id ?? "";
+  };
 
   /**
    * سائق الصف — بثلاث طبقات، من الأوثق إلى الأضعف:
@@ -184,19 +215,11 @@ export function ImportWorkflow({
       });
       setRows(editable);
 
-      // أسماء العملاء من الملف — تُربط تلقائياً بما يطابقها اسماً
+      // أسماء العملاء من الملف — تُربط بالطبقات الثلاث (0075)
       const names = result.companyNames ?? [];
       setFileCompanies(names);
-      setCompanyMap(
-        Object.fromEntries(
-          names.map((n) => {
-            const match = companies.find(
-              (c) => c.name.trim().toLowerCase() === n.trim().toLowerCase()
-            );
-            return [n, match?.id ?? ""];
-          })
-        )
-      );
+      setCompanyOdooIds({});
+      setCompanyMap(Object.fromEntries(names.map((n) => [n, matchCompany(n)])));
 
       if (result.companyNameGuess) {
         const existingCompany = companies.find(
@@ -245,15 +268,15 @@ export function ImportWorkflow({
 
       const names = result.companyNames;
       setFileCompanies(names);
+
+      // اسم العميل ← رقمه في أودو، من الصفوف نفسها
+      const odooIds: Record<string, number> = {};
+      for (const r of result.rows) {
+        if (r.companyName && r.companyOdooId) odooIds[r.companyName] = r.companyOdooId;
+      }
+      setCompanyOdooIds(odooIds);
       setCompanyMap(
-        Object.fromEntries(
-          names.map((n) => {
-            const match = companies.find(
-              (c) => c.name.trim().toLowerCase() === n.trim().toLowerCase()
-            );
-            return [n, match?.id ?? ""];
-          })
-        )
+        Object.fromEntries(names.map((n) => [n, matchCompany(n, odooIds[n] ?? null)]))
       );
 
       const notes: string[] = [`${result.newCount} رحلة جديدة`];
@@ -419,6 +442,28 @@ export function ImportWorkflow({
       const learned = await rememberDriverAliases(toLearn);
       // فشل التعلُّم لا يُبطل استيراداً تمّ — يُقال ويُمضى
       if (learned.error) toast.error(learned.error);
+    }
+
+    // 🔑 وكذلك العملاء: الأسماء التي ربطتها **أنت** بعميلٍ قائم واسمها في
+    //    المصدر يخالف اسمه عندنا. ولا يُسجَّل شيء عن عميلٍ أُنشئ الآن —
+    //    اسمه عندنا هو اسم المصدر نفسه.
+    const companiesToLearn = fileCompanies
+      .filter((name) => {
+        const id = companyMap[name];
+        if (!id || !name.trim()) return false;
+        const c = companies.find((x) => x.id === id);
+        return c && normalizeArabic(c.name) !== normalizeArabic(name);
+      })
+      .map((name) => ({
+        name,
+        companyId: companyMap[name],
+        odooPartnerId: companyOdooIds[name] ?? null,
+        source: source === "odoo" ? "odoo" : "file",
+      }));
+
+    if (companiesToLearn.length > 0) {
+      const learnedCompanies = await rememberCompanyAliases(companiesToLearn);
+      if (learnedCompanies.error) toast.error(learnedCompanies.error);
     }
 
     setSubmitting(false);

@@ -388,6 +388,9 @@ export async function fetchOdooTrips(
     const driverName = col.driver ? relationName(rec[col.driver]) : "";
     const driverOdooId = col.driver ? relationId(rec[col.driver]) : null;
     const companyName = col.company ? relationName(rec[col.company]) : "";
+    // 🔑 ورقمه كذلك: أودو يُرسل العميل علاقةً تحمل رقماً ثابتاً، وكنّا
+    //    نأخذ الاسم ونرمي الرقم — وهو الرابط الذي لا يكسره تغيير الاسم (0075)
+    const companyOdooId = col.company ? relationId(rec[col.company]) : null;
     const statusRaw = col.state ? relationName(rec[col.state]) : "";
     const statusMapped = mapState(statusRaw);
 
@@ -419,6 +422,7 @@ export async function fetchOdooTrips(
       vehicleTypeName: col.vehicle ? relationName(rec[col.vehicle]) : "",
       requester: col.customerRef ? relationName(rec[col.customerRef]) : "",
       companyName,
+      companyOdooId,
       plateNo: "",
       driverOdooId,
       trackingNo: col.tracking ? relationName(rec[col.tracking]) : "",

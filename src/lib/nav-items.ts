@@ -54,6 +54,7 @@ export const navGroups: NavGroup[] = [
       { label: "إقفال الشهر", href: "/month-close", icon: Lock },
       { label: "روابط السائقين", href: "/drivers/links", icon: Link2 },
       { label: "أسماء السائقين البديلة", href: "/drivers/aliases", icon: UserCheck },
+      { label: "أسماء العملاء البديلة", href: "/companies/aliases", icon: Building2 },
       { label: "عقود الإيجار الشهري", href: "/rentals", icon: Home },
       { label: "وحدات السكن", href: "/rentals/housing", icon: Home },
     ],

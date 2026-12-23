@@ -24,6 +24,8 @@ export type ParsedTripRow = {
   // حقول تقرير شركة النقل — العميل عمودٌ في الصف لا سطرٌ فوق الجدول،
   // فالملف الواحد يحمل عدّة عملاء
   companyName?: string;
+  /** رقم العميل في أودو (0075) — أوثق من الاسم */
+  companyOdooId?: number | null;
   plateNo?: string;
   trackingNo?: string;
 

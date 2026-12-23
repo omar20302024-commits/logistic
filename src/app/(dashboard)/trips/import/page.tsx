@@ -14,13 +14,14 @@ export default async function TripsImportPage() {
     { data: routeRates },
     { data: globalRouteRates },
     { data: aliasRows },
+    { data: companyAliasRows },
   ] =
     await Promise.all([
       supabase
         .from("drivers")
         .select("id, name, default_trip_payment, extra_stop_rate, employment_type, vendor_id, odoo_partner_id")
         .order("name"),
-      supabase.from("companies").select("id, name").order("name"),
+      supabase.from("companies").select("id, name, odoo_partner_id").order("name"),
       supabase.from("vendors").select("id, name").eq("status", "active").order("name"),
       supabase.from("v_driver_effective_rates").select("driver_id, from_city, to_city, trab_amount"),
       // خطوط السير العامة (0035) — لسائقي الشركة فقط
@@ -28,6 +29,8 @@ export default async function TripsImportPage() {
       // أسماء السائقين البديلة (0071) — استعلام مستقل كي لا يُسقط غيابُ
       // الجدول قبل تشغيل الملف بقيةَ الصفحة
       supabase.from("driver_name_aliases").select("normalized, driver_id"),
+      // وأسماء العملاء البديلة (0075) — بالمنطق نفسه
+      supabase.from("company_name_aliases").select("normalized, company_id"),
     ]);
 
   const ratesByDriver = new Map<string, { from_city: string; to_city: string; trab_amount: number }[]>();
@@ -61,6 +64,10 @@ export default async function TripsImportPage() {
     (aliasRows ?? []).map((a) => [a.normalized as string, a.driver_id as string])
   );
 
+  const companyAliases = Object.fromEntries(
+    (companyAliasRows ?? []).map((a) => [a.normalized as string, a.company_id as string])
+  );
+
   const globalRates = (globalRouteRates ?? []).map((r) => ({
     from_city: r.from_city as string,
     to_city: r.to_city as string,
@@ -87,6 +94,7 @@ export default async function TripsImportPage() {
         vendors={vendors ?? []}
         globalRouteRates={globalRates}
         driverAliases={driverAliases}
+        companyAliases={companyAliases}
       />
     </div>
   );
