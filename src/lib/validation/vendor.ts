@@ -74,6 +74,27 @@ export type VendorPayableTripRow = {
   amount: number;
 };
 
+/**
+ * رحلة في كشف الرحلات — سجلّ تشغيلٍ لا مطالبةَ مال.
+ *
+ * 🔒 لا مبلغ البتّة: لا سعر عميل، ولا سعر مورّد، ولا ربح، ولا حتى عمود
+ *    مستحق. والنوع نفسه هو الضمان — لا حقل هنا يحمل مالاً، فلا يجد
+ *    المكوّن مصدراً يطبع منه رقماً مهما تغيّر الاستدعاء لاحقاً.
+ *
+ * 🚫 لا تُضف حقلاً مالياً إلى هذا النوع. مَن أراد المال فعنده
+ *    VendorPayableTripRow وكشفه.
+ */
+export type VendorTripListRow = {
+  trip_date: string;
+  trip_number: string;
+  driver_name: string;
+  from_location: string;
+  to_location: string;
+  branches_count: number;
+  /** اسم العميل — يُعرض باختيار المستخدم وحده، ويبقى مخفيّاً افتراضاً */
+  company_name: string;
+};
+
 export type VendorSummary = {
   trips_count: number;
   drivers_count: number;

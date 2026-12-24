@@ -8,6 +8,7 @@ import { Printer, Plus, Trash2, FileCheck2 } from "lucide-react";
 import { formatCurrency, formatNumber } from "@/lib/format";
 import { Modal } from "@/components/ui/Modal";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { VendorTripsStatement } from "./VendorTripsStatement";
 import { VendorPayableStatement } from "./VendorPayableStatement";
 import {
   createVendorAdvance,
@@ -35,7 +36,7 @@ import { PaymentAmountField } from "@/components/ui/PaymentAmountField";
  *
  * والطباعة تطبع **التبويب المعروض وحده** — فلا يخرج الداخلي مع كشف المورّد.
  */
-type Tab = "internal" | "payable" | "pricing";
+type Tab = "internal" | "payable" | "triplist" | "pricing";
 
 export function VendorDetailTabs({
   vendorId,
@@ -87,6 +88,8 @@ export function VendorDetailTabs({
   const searchParams = useSearchParams();
 
   const [tab, setTab] = useState<Tab>("internal");
+  // اسم العميل في كشف الرحلات — محجوبٌ ما لم يُطلب صراحةً
+  const [showCompany, setShowCompany] = useState(false);
   const [advOpen, setAdvOpen] = useState(false);
   const [settleOpen, setSettleOpen] = useState(false);
   // فارغ = المستحق كاملاً
@@ -268,6 +271,15 @@ export function VendorDetailTabs({
           </button>
           <button
             type="button"
+            onClick={() => setTab("triplist")}
+            className={`rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+              tab === "triplist" ? "bg-zinc-900 text-white" : "text-zinc-600"
+            }`}
+          >
+            كشف الرحلات
+          </button>
+          <button
+            type="button"
             onClick={() => setTab("pricing")}
             className={`rounded px-3 py-1.5 text-xs font-medium ${
               tab === "pricing" ? "bg-zinc-900 text-white" : "text-zinc-600"
@@ -321,6 +333,40 @@ export function VendorDetailTabs({
           carriedBalance={carriedBalance}
           currencySymbol={currencySymbol}
         />
+      ) : tab === "triplist" ? (
+        <div className="flex flex-col gap-3">
+          {/* خيارُ كشفِ العميل للمورّد — قرارٌ تجاري، فيُتخذ صراحةً ولا يُطبع بغفلة */}
+          <label className="flex w-fit items-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-2.5 text-sm text-zinc-700 shadow-sm print:hidden">
+            <input
+              type="checkbox"
+              checked={showCompany}
+              onChange={(e) => setShowCompany(e.target.checked)}
+              className="h-4 w-4 rounded border-zinc-300"
+            />
+            إظهار اسم العميل في الكشف
+          </label>
+
+          <VendorTripsStatement
+            orgName={orgName}
+            orgPhone={orgPhone}
+            vendorName={vendorName}
+            vendorPhone={vendorPhone}
+            from={from}
+            to={to}
+            showCompany={showCompany}
+            // 🔒 التجريد هنا: ما يصل الكشف حقولُ تشغيلٍ فقط، والمال يسقط
+            // عند هذا السطر ولا يعبره
+            trips={trips.map((t) => ({
+              trip_date: t.trip_date,
+              trip_number: t.trip_number,
+              driver_name: t.driver_name,
+              from_location: t.from_location,
+              to_location: t.to_location,
+              branches_count: t.branches_count,
+              company_name: t.company_name,
+            }))}
+          />
+        </div>
       ) : tab === "pricing" ? (
         <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
           <div className="mb-3">
