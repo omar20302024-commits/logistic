@@ -19,7 +19,7 @@ import { writeFileSync } from "node:fs";
 const [, , fromArg, toArg, ...flags] = process.argv;
 const ALL = flags.includes("--all");
 
-const URL_ = (process.env.ODOO_URL ?? "https://nvsystemsllc-wtm-logistics-odoo-staging-42882383.dev.odoo.com").replace(/\/+$/, "");
+const URL_ = (process.env.ODOO_URL ?? "https://nvsystemsllc-wtm-logistics-odoo-staging-44752625.dev.odoo.com").replace(/\/+$/, "");
 const LOGIN = process.env.ODOO_LOGIN ?? "";
 const ACTION_ID = Number(process.env.ODOO_ACTION_ID ?? 925);
 const DB = process.env.ODOO_DB ?? new URL(URL_).hostname.split(".")[0];
