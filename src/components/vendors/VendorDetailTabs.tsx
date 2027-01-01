@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Printer, Plus, Trash2, FileCheck2 } from "lucide-react";
+import { Printer, Plus, Trash2, FileCheck2, RectangleHorizontal } from "lucide-react";
 import { formatCurrency, formatNumber } from "@/lib/format";
 import { Modal } from "@/components/ui/Modal";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -90,6 +90,10 @@ export function VendorDetailTabs({
   const [tab, setTab] = useState<Tab>("internal");
   // اسم العميل في كشف الرحلات — محجوبٌ ما لم يُطلب صراحةً
   const [showCompany, setShowCompany] = useState(false);
+  // اتجاه الورقة عند الطباعة. خيارٌ صريح لا تخمين: عدد الأعمدة ثابت، لكن
+  // «خط السير» نصٌّ حرّ يطول ويقصر بحسب ما كُتب في الرحلة، فلا يُعرف من
+  // الكود متى تضيق الورقة الطولية — الذي يرى الكشف أمامه هو من يقرّر.
+  const [landscape, setLandscape] = useState(false);
   const [advOpen, setAdvOpen] = useState(false);
   const [settleOpen, setSettleOpen] = useState(false);
   // فارغ = المستحق كاملاً
@@ -304,6 +308,24 @@ export function VendorDetailTabs({
           >
             <FileCheck2 size={15} /> تصفية
           </button>
+          {(tab === "payable" || tab === "triplist") && (
+            <label
+              className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-medium transition ${
+                landscape
+                  ? "border-zinc-900 bg-zinc-900 text-white"
+                  : "border-zinc-300 text-zinc-700 hover:bg-zinc-50"
+              }`}
+              title="اطبع الورقة عرضياً — لخط السير الطويل"
+            >
+              <input
+                type="checkbox"
+                checked={landscape}
+                onChange={(e) => setLandscape(e.target.checked)}
+                className="sr-only"
+              />
+              <RectangleHorizontal size={15} /> طباعة بالعرض
+            </label>
+          )}
           <button
             type="button"
             onClick={() => window.print()}
@@ -316,6 +338,7 @@ export function VendorDetailTabs({
 
       {tab === "payable" ? (
         <VendorPayableStatement
+          landscape={landscape}
           orgName={orgName}
           orgPhone={orgPhone}
           vendorName={vendorName}
@@ -347,6 +370,7 @@ export function VendorDetailTabs({
           </label>
 
           <VendorTripsStatement
+            landscape={landscape}
             orgName={orgName}
             orgPhone={orgPhone}
             vendorName={vendorName}

@@ -31,6 +31,7 @@ export function VendorTripsStatement({
   to,
   trips,
   showCompany = false,
+  landscape = false,
 }: {
   orgName: string;
   orgPhone: string | null;
@@ -41,12 +42,18 @@ export function VendorTripsStatement({
   trips: VendorTripListRow[];
   /** إظهار اسم العميل — باختيار المستخدم، ومحجوبٌ ما لم يُطلب */
   showCompany?: boolean;
+  /** ورقة عرضية عند الطباعة */
+  landscape?: boolean;
 }) {
   const totalBranches = trips.reduce((sum, t) => sum + (Number(t.branches_count) || 0), 0);
   const driversCount = new Set(trips.map((t) => t.driver_name).filter(Boolean)).size;
 
   return (
-    <div className="print-statement overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm print:rounded-none print:border-0 print:shadow-none">
+    <div
+      className={`print-statement overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm print:rounded-none print:border-0 print:shadow-none${
+        landscape ? " print-wide" : ""
+      }`}
+    >
       <div className="bg-zinc-900 px-6 py-5 text-white">
         <div className="flex items-start justify-between gap-4">
           <div>

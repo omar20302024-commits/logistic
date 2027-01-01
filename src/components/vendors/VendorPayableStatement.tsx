@@ -29,6 +29,7 @@ export function VendorPayableStatement({
   openingReason = null,
   carriedBalance = 0,
   currencySymbol,
+  landscape = false,
 }: {
   orgName: string;
   orgPhone: string | null;
@@ -45,6 +46,8 @@ export function VendorPayableStatement({
   carriedBalance?: number;
   openingReason?: string | null;
   currencySymbol: string;
+  /** ورقة عرضية عند الطباعة — «خط السير» يلتفّ على ثلاثة أسطر في الطولية */
+  landscape?: boolean;
 }) {
   const totalAmount = trips.reduce((sum, t) => sum + Number(t.amount || 0), 0);
   const totalAdvances = advances.reduce((sum, a) => sum + Number(a.amount || 0), 0);
@@ -53,7 +56,11 @@ export function VendorPayableStatement({
   const netDue = totalAmount + opening + carried - totalAdvances;
 
   return (
-    <div className="print-statement overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm print:rounded-none print:border-0 print:shadow-none">
+    <div
+      className={`print-statement overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm print:rounded-none print:border-0 print:shadow-none${
+        landscape ? " print-wide" : ""
+      }`}
+    >
       <div className="bg-zinc-900 px-6 py-5 text-white">
         <div className="flex items-start justify-between gap-4">
           <div>
