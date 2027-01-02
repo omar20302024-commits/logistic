@@ -45,7 +45,8 @@ export default async function MonthlyDuesPage({
       <div className="print:hidden">
         <h1 className="text-xl font-bold text-zinc-900">كشف المستحقات الشهري</h1>
         <p className="text-sm text-zinc-500">
-          الرواتب ومتأخراتها في كشف، وتربات الشهر في كشف — منفصلان ولا يُجمعان
+          الرواتب ومتأخراتها في كشف، وتربات الشهر في كشف — ومعهما الإجمالي الكلي
+          لكل سائق
         </p>
       </div>
 

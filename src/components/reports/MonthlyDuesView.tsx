@@ -48,10 +48,16 @@ export type TrabDueRow = {
 };
 
 /**
- * كشف المستحقات الشهري — بابان لا يُجمعان.
+ * كشف المستحقات الشهري — بابان منفصلان، وإجمالٌ جامع.
  *
- * 📌 الراتب يُصرف في موعده والتربات عند التصفية، فجمعهما في رقمٍ واحد
- *    يعطي مبلغاً لا يُصرف في يومٍ واحد. لكلٍّ إجماليه ولا إجمالي ثالث.
+ * 📌 الراتب يُصرف في موعده والتربات عند التصفية، فالبابان يبقيان
+ *    جدولين لا جدولاً واحداً: لكلٍّ مجاميعه وتفصيله واستبعاده.
+ *
+ * 🧮 لكنّ السؤال «كم لهذا السائق عندي؟» سؤالٌ مشروع لا يجيبه جدولان
+ *    يُقرآن بالتنقّل بينهما. فأُضيف في صفّ الراتب عمودا «الترب»
+ *    و«الإجمالي الكلي» = الراتب + ترب الشهر، من البيانات نفسها بلا
+ *    استعلامٍ جديد. وهو **رقم معرفة لا رقم صرف**، ومكتوبٌ تحت الجدول
+ *    أنه كذلك — فالجمع الحسابيّ صحيح والصرفُ في يومين لا يوم.
  *
  * 🔑 والسلف والخصومات في قسم الرواتب وحده بقرار المستخدم — هي تُحمَّل
  *    على الراتب عملياً. وما وُجد منها محمَّلاً على التربات يُنبَّه إليه
@@ -134,6 +140,26 @@ export function MonthlyDuesView({
       { trips: 0, trabs: 0 }
     );
 
+  /**
+   * جسرٌ بين البابين: ترب السائق مفهرساً بمعرّفه.
+   *
+   * لا استعلام جديد — الكشفان ينزلان معاً من الصفحة أصلاً، وكلاهما
+   * مفتاحه driver_id. ودالة الرواتب تُرجع كل سائق داخليٍّ نشط، ودالة
+   * التربات كل من له رحلة، فلا يقع داخليٌّ له ترب خارج جدول الرواتب.
+   * والخارجيّ لا راتب له فلا صفَّ له هنا أصلاً — تربه في بابه وحده.
+   */
+  const trabByDriver = new Map(trabs.map((r) => [r.driver_id, r]));
+
+  /**
+   * المستبعَد من باب التربات مستبعَدٌ من إجماليه الكلّي أيضاً: استثناءٌ
+   * واحد بأثرٍ واحد. ولولا ذلك لظهر مالٌ في «الإجمالي الكلي» نُزع من
+   * الجدول الذي تحته.
+   */
+  const trabOf = (driverId: string) =>
+    trabOff[driverId] ? 0 : Number(trabByDriver.get(driverId)?.total_trabs ?? 0);
+  const tripsOf = (driverId: string) =>
+    trabOff[driverId] ? 0 : Number(trabByDriver.get(driverId)?.trips_count ?? 0);
+
   const sTotals = visibleSalaries.reduce(
     (a, r) => ({
       earned: a.earned + Number(r.earned_salary || 0),
@@ -145,8 +171,10 @@ export function MonthlyDuesView({
       arrears: a.arrears + Number(r.arrears || 0),
       other: a.other + Number(r.other_dues || 0),
       total: a.total + Number(r.total_due || 0),
+      trabs: a.trabs + trabOf(r.driver_id),
+      grand: a.grand + Number(r.total_due || 0) + trabOf(r.driver_id),
     }),
-    { earned: 0, additions: 0, deductions: 0, advances: 0, paid: 0, remaining: 0, arrears: 0, other: 0, total: 0 }
+    { earned: 0, additions: 0, deductions: 0, advances: 0, paid: 0, remaining: 0, arrears: 0, other: 0, total: 0, trabs: 0, grand: 0 }
   );
 
   const tTotals = sumTrabs(visibleTrabs);
@@ -191,7 +219,10 @@ export function MonthlyDuesView({
               { header: "بيان المتأخرات", key: "arrears_note", width: 34 },
               { header: "مبالغ أخرى", key: "other_dues", width: 13, money: true },
               { header: "بيان المبالغ الأخرى", key: "work_expenses_note", width: 40 },
-              { header: "الإجمالي المستحق", key: "total_due", width: 16, money: true },
+              { header: "إجمالي الراتب", key: "total_due", width: 16, money: true },
+              { header: "الترب", key: "trabs", width: 14, money: true },
+              { header: "رحلات", key: "trips", width: 9, ltr: true },
+              { header: "الإجمالي الكلي", key: "grand_total", width: 16, money: true },
             ],
             rows: visibleSalaries.map((r) => ({
               driver_name: r.driver_name,
@@ -208,6 +239,9 @@ export function MonthlyDuesView({
               other_dues: Number(r.other_dues || 0),
               work_expenses_note: r.work_expenses_note ?? "",
               total_due: Number(r.total_due || 0),
+              trabs: trabOf(r.driver_id),
+              trips: tripsOf(r.driver_id),
+              grand_total: Number(r.total_due || 0) + trabOf(r.driver_id),
             })),
             totals: {
               driver_name: "الإجمالي",
@@ -220,8 +254,11 @@ export function MonthlyDuesView({
               arrears: sTotals.arrears,
               other_dues: sTotals.other,
               total_due: sTotals.total,
+              trabs: sTotals.trabs,
+              grand_total: sTotals.grand,
             },
-            footer: "الرواتب وحدها — التربات في الورقة التالية، ولا يُجمع البابان",
+            footer:
+              "«الإجمالي الكلي» = الراتب + ترب الشهر. مبلغُ ما له، لا مبلغُ دفعةٍ واحدة: الراتب في موعده والترب عند التصفية. وتفصيل التربات في الورقة التالية، وفيها الخارجيون.",
           },
           {
             fileName: "",
@@ -373,10 +410,24 @@ export function MonthlyDuesView({
                   <h1 className="text-lg font-bold">{orgName}</h1>
                   <p className="text-sm text-zinc-300">مستحقات الرواتب — {monthLabel}</p>
                 </div>
-                <div className="text-left">
-                  <div className="text-xs text-zinc-400">الإجمالي المستحق</div>
-                  <div className="text-base font-bold" dir="ltr">
-                    {formatCurrency(sTotals.total, currencySymbol)}
+                <div className="flex items-start gap-6 text-left">
+                  <div>
+                    <div className="text-xs text-zinc-400">الرواتب</div>
+                    <div className="text-base font-bold" dir="ltr">
+                      {formatCurrency(sTotals.total, currencySymbol)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-zinc-400">الترب</div>
+                    <div className="text-base font-bold text-sky-300" dir="ltr">
+                      {formatCurrency(sTotals.trabs, currencySymbol)}
+                    </div>
+                  </div>
+                  <div className="border-r border-zinc-700 pr-6">
+                    <div className="text-xs text-zinc-400">الإجمالي الكلي</div>
+                    <div className="text-lg font-bold text-emerald-300" dir="ltr">
+                      {formatCurrency(sTotals.grand, currencySymbol)}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -430,7 +481,9 @@ export function MonthlyDuesView({
                     <th className="px-3 py-3 font-medium">متبقي الشهر</th>
                     <th className="px-3 py-3 font-medium">متأخرات</th>
                     <th className="px-3 py-3 font-medium">مبالغ أخرى</th>
-                    <th className="px-3 py-3 font-medium">الإجمالي</th>
+                    <th className="px-3 py-3 font-medium">إجمالي الراتب</th>
+                    <th className="px-3 py-3 font-medium">الترب</th>
+                    <th className="px-3 py-3 font-medium">الإجمالي الكلي</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -511,8 +564,30 @@ export function MonthlyDuesView({
                           <span className="text-zinc-300">—</span>
                         )}
                       </td>
-                      <td className="px-3 py-2.5 whitespace-nowrap font-bold text-zinc-900" dir="ltr">
+                      <td className="px-3 py-2.5 whitespace-nowrap font-medium text-zinc-700" dir="ltr">
                         {formatCurrency(r.total_due, currencySymbol)}
+                      </td>
+                      {/* ترب رحلات الشهر نفسه — وعدد الرحلات تحته، فالمبلغ
+                          يُراجَع بما وراءه لا بذاته */}
+                      <td className="px-3 py-2.5 whitespace-nowrap" dir="ltr">
+                        {trabOf(r.driver_id) > 0 ? (
+                          <div className="flex flex-col gap-0.5">
+                            <span className="font-semibold text-sky-700">
+                              {formatCurrency(trabOf(r.driver_id), currencySymbol)}
+                            </span>
+                            <span className="text-[10px] text-zinc-500">
+                              {formatNumber(tripsOf(r.driver_id))} رحلة
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-zinc-300">—</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap font-bold text-zinc-900" dir="ltr">
+                        {formatCurrency(
+                          Number(r.total_due || 0) + trabOf(r.driver_id),
+                          currencySymbol
+                        )}
                       </td>
                     </tr>
                     );
@@ -533,11 +608,23 @@ export function MonthlyDuesView({
                     <Money v={sTotals.arrears} c={currencySymbol} />
                     <Money v={sTotals.other} c={currencySymbol} />
                     <Money v={sTotals.total} c={currencySymbol} />
+                    <Money v={sTotals.trabs} c={currencySymbol} />
+                    <Money v={sTotals.grand} c={currencySymbol} />
                   </tr>
                 </tfoot>
               </table>
             </div>
 
+            {/* الرقم الجامع موجودٌ لأنه مطلوب، والتحذير معه لأنه صحيح:
+                أن تعرف ما لهذا السائق عليك شيء، وأن تصرفه دفعةً واحدة
+                شيءٌ آخر. */}
+            <p className="px-6 pt-4 text-[11px] text-zinc-600">
+              <strong className="text-zinc-800">«الإجمالي الكلي»</strong> = إجمالي
+              الراتب + ترب رحلات {monthLabel}. هو{" "}
+              <strong className="text-zinc-800">ما للسائق عندك</strong>، وليس دفعةً
+              واحدة: الراتب يُصرف في موعده والترب عند التصفية. والسلف والخصومات
+              المحمَّلة على التربات ليست مطروحة منه — اطرحها قبل الصرف.
+            </p>
             <p className="px-6 py-4 text-[11px] text-zinc-500">
               «مبالغ أخرى» رصيد العهدة غير المصفّى: ما دفعه السائق على العمل ناقص ما
               استلمه — وبيان بنوده مكتوب تحت المبلغ.
