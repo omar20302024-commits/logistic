@@ -214,11 +214,6 @@ export function TrabAdjustmentsStatementView({
           </div>
         </div>
 
-        <p className="mt-3 text-[11px] text-zinc-400">
-          هذا الكشف يوضح الترب والسلف والخصومات والعهدة فقط. الراتب الشهري مستقل تماماً
-          ولا يدخل في هذا الكشف.
-        </p>
-
         <div className="print-keep mt-8 grid grid-cols-2 gap-8 text-center text-xs text-zinc-500">
           <div>
             <div className="mb-8">توقيع السائق</div>

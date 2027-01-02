@@ -250,11 +250,6 @@ export function SettlementVoucher({
           )}
         </div>
 
-        <p className="mt-3 text-[11px] text-zinc-400">
-          هذا السند خاص بالتربات ومصروفات السائق فقط. الراتب الشهري مستقل تماماً ولا يدخل في هذه
-          التصفية.
-        </p>
-
         {settlement.notes && (
           <p className="mt-2 text-xs text-zinc-600">
             <span className="font-medium text-zinc-900">ملاحظات: </span>
